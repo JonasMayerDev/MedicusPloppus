@@ -69,6 +69,32 @@ class ConsultationStoreTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in self.store.list()][0], second["id"])
         self.assertNotIn("transcript", summary(second))
 
+    def test_emotions_persist_with_transcripts_and_are_deduplicated_across_connections(self):
+        id = self.consultation["id"]
+        def decision(emotion, sequence=1):
+            return {"type": "emotion.updated", "decision_id": f"emotion-{sequence}",
+                    "emotion": emotion, "model": "gpt-6-luna", "sequence": sequence}
+        events = [decision("angry", 2), decision("sad", 1)]
+        self.store.merge_transcript(id, "v1", [entry("u1")], events)
+        self.store.merge_transcript(id, "v1", [entry("u1")], events)
+        saved = ConsultationStore(self.directory.name).get(id)
+        self.assertEqual(saved["emotion"], "angry")
+        self.assertEqual([event["emotion"] for event in saved["emotion_events"]], ["sad", "angry"])
+        self.store.merge_transcript(id, "v2", [], [decision("happy")])
+        self.assertEqual(self.store.get(id)["emotion"], "happy")
+        self.assertEqual(len(self.store.get(id)["emotion_events"]), 3)
+        self.store.finish(id)
+        self.store.merge_transcript(id, "v3", [], [decision("dead")])
+        self.assertEqual(self.store.get(id)["emotion"], "happy")
+
+    def test_existing_consultation_files_work_without_emotion_fields(self):
+        old = {key: value for key, value in self.consultation.items() if key not in ("emotion", "emotion_events")}
+        self.store._write(old)
+        self.store.merge_transcript(old["id"], "v1", [entry("u1")])
+        saved = self.store.get(old["id"])
+        self.assertEqual(saved["transcript"][0]["text"], "Hello")
+        self.assertEqual(saved["emotion_events"], [])
+
     def test_unknown_or_malformed_ids_raise_key_error(self):
         for id in ["0" * 32, "../../etc/passwd", "abc"]:
             with self.assertRaises(KeyError):
@@ -114,10 +140,18 @@ class ApiTests(unittest.TestCase):
         created = c.post("/api/consultations", json={"persona_id": "alex_morgan", "doctor": "Dr. A"}).json()
         self.assertEqual(created["title"], "Consultation with Alex Morgan")
         voice = c.post("/api/voice/sessions", json={"consultation_id": created["id"]}).json()
-        c.post(f"/api/voice/sessions/{voice['session_id']}/events", json={"events": [entry("u1")]})
+        emotion = {"type": "emotion.updated", "decision_id": "emotion-1", "model": "gpt-6-luna", "emotion": "sad", "sequence": 1}
+        c.post(f"/api/voice/sessions/{voice['session_id']}/events", json={"events": [entry("u1"), emotion]})
         self.assertEqual(c.get(f"/api/consultations/{created['id']}").json()["transcript"][0]["text"], "Hello")
+        saved = c.get(f"/api/consultations/{created['id']}").json()
+        self.assertEqual(saved["emotion"], "sad")
+        self.assertEqual(len(saved["emotion_events"]), 1)
         resumed = c.post("/api/voice/sessions", json={"consultation_id": created["id"]}).json()
         self.assertIn("Doctor: Hello", resumed["connection"]["session"]["instructions"])
+        self.assertIn(resume_prompt("alex_morgan", []), resumed["emotion_decision"]["patient_text"])
+        self.assertIn("Doctor: Hello", resumed["emotion_decision"]["patient_text"])
+        self.assertEqual(resumed["emotion_decision"]["initial_emotion"], "sad")
+        self.assertEqual(c.get(f"/api/voice/sessions/{resumed['session_id']}").json()["emotion"], "sad")
         self.assertEqual(c.post(f"/api/consultations/{created['id']}/finish").status_code, 200)
         self.assertEqual(c.post("/api/voice/sessions", json={"consultation_id": created["id"]}).status_code, 409)
         self.assertEqual(c.post(f"/api/consultations/{created['id']}/submit", json={"diagnosis": ""}).status_code, 409)

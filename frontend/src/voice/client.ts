@@ -1,14 +1,17 @@
 import { TranscriptNormalizer } from "./normalize";
 import { isRecord, parseProviderEvent, parseSdpAnswer, parseSessionPlan } from "./protocol";
-import type { ProviderEvent, SessionPlan, Timer, Transcript, VoiceStatus } from "./protocol";
+import { EmotionMonitor } from "./emotion";
+import type { EmotionDecisionEvent, ProviderEvent, SessionEvent, SessionPlan, Timer, Transcript, VoiceStatus } from "./protocol";
 
-// Native WebRTC audio only. Backend traffic is configuration and transcripts.
+// Native WebRTC audio; backend traffic is configuration, transcripts and emotion changes.
 export class VoiceClient {
   private readonly abort = new AbortController();
   private closed = false;
   private stopping = false;
   private ready = false;
-  private readonly pending = new Map<string, Transcript>();
+  private readonly pending = new Map<string, SessionEvent>();
+  private readonly emotionEvents = new Map<string, EmotionDecisionEvent>();
+  private emotionMonitor?: EmotionMonitor;
   private peer: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
   private microphone: MediaStream | null = null;
@@ -27,6 +30,7 @@ export class VoiceClient {
     private readonly onTranscript: (transcript: Transcript) => void,
     private readonly onError: (message: string) => void,
     private readonly audio: HTMLAudioElement,
+    private readonly onEmotionChanged: (event: EmotionDecisionEvent) => void = () => {},
   ) {}
 
   async start(apiKey: string, consultationId?: string): Promise<void> {
@@ -81,6 +85,13 @@ export class VoiceClient {
       if (this.closed) return;
       this.plan = parseSessionPlan(await this.json(response, "Could not create a backend session"));
       this.normalizer = new TranscriptNormalizer(this.plan.provider);
+      this.emotionMonitor = new EmotionMonitor(apiKey.trim(), this.plan.emotion_decision,
+        () => [...(this.normalizer?.entries.values() ?? [])],
+        (event) => {
+          this.emotionEvents.set(event.decision_id, event);
+          this.onEmotionChanged(event);
+          this.enqueue(`emotion:${event.decision_id}`, event);
+        }, this.onError);
       if (this.closed) { void this.flush(true); return; }
       const sdp = peer.localDescription?.sdp;
       if (!sdp) throw new Error("No WebRTC offer available.");
@@ -144,7 +155,10 @@ export class VoiceClient {
     if (["session.started", "session.created", "session.updated"].includes(event.type)) {
       clearTimeout(this.connectTimer);
       this.ready = true;
-      if (!this.stopping) this.onStatus("listening");
+      if (!this.closed && !this.stopping) {
+        this.onStatus("listening");
+        this.emotionMonitor?.start();
+      }
     }
     if (!this.stopping && event.type === "input_audio_buffer.speech_started") this.onStatus("speaking");
     if (!this.stopping && event.type === "input_audio_buffer.speech_stopped") this.onStatus("listening");
@@ -159,7 +173,11 @@ export class VoiceClient {
 
   private publish(transcript: Transcript): void {
     this.onTranscript(transcript);
-    this.pending.set(transcript.item_id, transcript);
+    this.enqueue(`transcript:${transcript.item_id}`, transcript);
+  }
+
+  private enqueue(key: string, event: SessionEvent): void {
+    this.pending.set(key, event);
     if (!this.syncTimer && !this.closed) this.syncTimer = setTimeout(() => { this.syncTimer = undefined; void this.flush(); }, 200);
   }
 
@@ -168,7 +186,7 @@ export class VoiceClient {
     this.syncTimer = undefined;
     if (!this.plan) return this.delivery;
     // Send a final full snapshot to repair transient failures in earlier batches.
-    const events = close ? [...(this.normalizer?.entries.values() ?? [])] : [...this.pending.values()];
+    const events = close ? [...(this.normalizer?.entries.values() ?? []), ...this.emotionEvents.values()] : [...this.pending.values()];
     this.pending.clear();
     if (!close && !events.length) return this.delivery;
     const url = `/api/voice/sessions/${this.plan.session_id}/events`;
@@ -183,7 +201,7 @@ export class VoiceClient {
         if (!response.ok) throw new Error("Transcript sync failed");
         this.syncError = false;
       } catch {
-        if (!this.syncError) this.onError("The transcript could not be saved. Audio is not affected.");
+        if (!this.syncError) this.onError("The conversation and emotions could not be saved. Audio is not affected.");
         this.syncError = true;
       } finally { clearTimeout(timer); }
     });
@@ -198,6 +216,7 @@ export class VoiceClient {
   stop(): void {
     if (this.closed || this.stopping) return;
     this.stopping = true;
+    this.emotionMonitor?.stop();
     this.releaseAudio();
     if (this.ready && this.plan?.provider === "gpt_live" && this.channel?.readyState === "open") {
       this.onStatus("stopping");
@@ -214,6 +233,7 @@ export class VoiceClient {
   dispose(): void {
     if (this.closed) return;
     this.closed = true;
+    this.emotionMonitor?.stop();
     clearTimeout(this.connectTimer);
     clearTimeout(this.closeTimer);
     clearTimeout(this.disconnectTimer);

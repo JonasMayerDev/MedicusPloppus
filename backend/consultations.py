@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from backend.voice.emotion import EMOTIONS
+
 IN_CONVERSATION = "in_conversation"
 DIAGNOSIS_PENDING = "diagnosis_pending"
 EVALUATION = "evaluation"
@@ -67,6 +69,7 @@ class ConsultationStore:
             "persona_id": persona["id"], "persona_name": persona["name"],
             "status": IN_CONVERSATION, "created_at": now, "updated_at": now,
             "elapsed_seconds": 0, "transcript": [],
+            "emotion": None, "emotion_events": [],
             "diagnosis": "", "next_steps": "", "submitted_at": None,
         })
 
@@ -101,7 +104,7 @@ class ConsultationStore:
         consultation.update(diagnosis=diagnosis, next_steps=next_steps, status=EVALUATION, submitted_at=time.time())
         return self._write(consultation)
 
-    def merge_transcript(self, id, voice_session_id, entries):
+    def merge_transcript(self, id, voice_session_id, entries, emotion_events=()):
         """Upsert transcript snapshots of one voice connection; IDs are scoped per connection."""
         consultation = self.get(id)
         if consultation["status"] != IN_CONVERSATION:
@@ -117,6 +120,16 @@ class ConsultationStore:
             elif len(transcript) < _TRANSCRIPT_LIMIT:
                 index[key] = len(transcript)
                 transcript.append(value)
+        # Persist decisions alongside speech so pausing/resuming preserves the patient's state.
+        emotions = consultation.setdefault("emotion_events", [])
+        known = {event["key"] for event in emotions}
+        for event in sorted(emotion_events, key=lambda event: event["sequence"]):
+            key = f"{voice_session_id}:{event['decision_id']}"
+            if key in known or event["emotion"] not in EMOTIONS or len(emotions) >= _TRANSCRIPT_LIMIT:
+                continue
+            emotions.append({**event, "key": key})
+            known.add(key)
+            consultation["emotion"] = event["emotion"]
         return self._write(consultation)
 
 

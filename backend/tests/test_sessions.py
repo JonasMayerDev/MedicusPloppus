@@ -7,11 +7,17 @@ from backend.voice.providers.factory import create_provider
 from backend.voice.providers.gpt_live import GPTLiveProvider
 from backend.voice.providers.openai import OpenAIProvider
 from backend.voice.sessions import Session, SessionStore
+from backend.voice.emotion import EMOTIONS, decision_configuration
 
 
 def transcript(id="u1", sequence=1, text="Hello", role="user", final=False):
     return {"type": "transcript", "item_id": id, "role": role, "text": text,
             "sequence": sequence, "final": final, "interrupted": False}
+
+
+def emotion_event(emotion="sad", decision_id="call1", sequence=1):
+    return {"type": "emotion.updated", "model": "gpt-6-luna", "decision_id": decision_id,
+            "emotion": emotion, "sequence": sequence}
 
 
 class SessionTests(unittest.TestCase):
@@ -91,6 +97,52 @@ class SessionTests(unittest.TestCase):
         next_session = store.create("gpt_live", {})
         self.assertEqual(list(store.sessions), [next_session.id])
 
+    def test_all_four_emotions_are_stored_and_logged(self):
+        for sequence, emotion in enumerate(EMOTIONS, 1):
+            with self.assertLogs("backend.voice.sessions", level="INFO") as log:
+                self.session.record([emotion_event(emotion, f"call{sequence}", sequence)])
+            self.assertEqual(self.session.emotion, emotion)
+            self.assertIn(f"emotion={emotion}", log.output[0])
+            self.assertIn("model=gpt-6-luna", log.output[0])
+        self.assertEqual(len(self.session.emotion_events), 4)
+
+    def test_duplicate_decision_is_not_logged_or_applied_twice(self):
+        event = emotion_event()
+        with self.assertLogs("backend.voice.sessions", level="INFO") as log:
+            self.session.record([event])
+            self.session.record([event, {**event, "sequence": 99}])
+        self.assertEqual(len(log.output), 1)
+        self.assertEqual(len(self.session.emotion_events), 1)
+        self.assertEqual(self.session.emotion_sequence, 1)
+
+    def test_delayed_emotion_does_not_override_newer_state(self):
+        self.session.record([emotion_event("happy", "new", 2)])
+        self.session.record([emotion_event("sad", "old", 1)])
+        self.assertEqual(self.session.emotion, "happy")
+        self.assertEqual(len(self.session.emotion_events), 2)
+
+    def test_invalid_emotion_events_reject_entire_batch(self):
+        for invalid in [emotion_event("neutral"), {**emotion_event(), "model": ""},
+                        {**emotion_event(), "extra": "unexpected"}, emotion_event(decision_id="")]:
+            with self.assertRaises(ValueError):
+                self.session.record([transcript(), invalid])
+        self.assertEqual(self.session.transcripts, {})
+        self.assertEqual(self.session.emotion_events, {})
+        self.assertIsNone(self.session.emotion)
+
+    def test_final_snapshot_can_repair_missing_emotion_event(self):
+        self.session.record([transcript(final=True), emotion_event("angry")], close=True)
+        self.session.record([emotion_event("angry")], close=True)
+        self.assertTrue(self.session.closed)
+        self.assertEqual(self.session.emotion, "angry")
+        self.assertEqual(len(self.session.emotion_events), 1)
+
+    def test_existing_decision_cannot_change_result(self):
+        self.session.record([emotion_event("sad")])
+        with self.assertRaisesRegex(ValueError, "cannot change"):
+            self.session.record([emotion_event("dead")])
+        self.assertEqual(self.session.emotion, "sad")
+
 
 class ConfigurationTests(unittest.TestCase):
     def test_live_patient_and_reasoning_are_backend_owned(self):
@@ -110,7 +162,7 @@ class ConfigurationTests(unittest.TestCase):
             provider = OpenAIProvider()
             config = provider.configuration()
         self.assertEqual(config["type"], "realtime")
-        self.assertEqual(config["instructions"], PATIENT_PROMPT)
+        self.assertIn(PATIENT_PROMPT, config["instructions"])
         self.assertTrue(config["audio"]["input"]["turn_detection"]["interrupt_response"])
         self.assertEqual(provider.connection(config)["type"], "realtime_direct")
         self.assertNotIn("format", config["audio"]["input"])
@@ -130,6 +182,35 @@ class ConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, {"VOICE_PROVIDER": "wrong"}):
             with self.assertRaises(ValueError):
                 create_provider()
+
+    def test_emotions_use_independent_backend_config_instead_of_voice_tools(self):
+        with patch.dict(os.environ, {}, clear=True):
+            decision = decision_configuration()
+        self.assertEqual(decision["model"], "gpt-6-luna")
+        self.assertEqual(decision["interval_ms"], 2000)
+        self.assertEqual([choice["value"] for choice in decision["question"]["choices"]], list(EMOTIONS))
+        live = GPTLiveProvider().configuration()
+        self.assertEqual(live["delegation"]["responses"]["tools"], [])
+        self.assertEqual(live["client"]["data_channel"]["allowed_client_events"], ["session.close"])
+        self.assertNotIn("tools", OpenAIProvider().configuration())
+
+    def test_emotion_model_is_configurable_without_a_backend_key(self):
+        with patch.dict(os.environ, {"OPENAI_EMOTION_MODEL": "custom-decision-model"}, clear=True):
+            self.assertEqual(decision_configuration()["model"], "custom-decision-model")
+
+    def test_emotion_assessment_receives_patient_text_and_previous_emotion(self):
+        config = decision_configuration("A reserved patient afraid of hospitals", "sad")
+        self.assertEqual(config["patient_text"], "A reserved patient afraid of hospitals")
+        self.assertEqual(config["initial_emotion"], "sad")
+        self.assertIn("realistically", config["question"]["instructions"])
+
+    def test_consultation_instructions_override_default_patient_for_both_providers(self):
+        with patch.dict(os.environ, {"PATIENT_SYSTEM_PROMPT": "Default patient",
+                                    "OPENAI_LIVE_INSTRUCTIONS": "Default live override"}):
+            for provider in [GPTLiveProvider(), OpenAIProvider()]:
+                config = provider.configuration("Selected patient with previous conversation")
+                self.assertIn("Selected patient with previous conversation", config["instructions"])
+                self.assertNotIn("Default", config["instructions"])
 
 
 if __name__ == "__main__":

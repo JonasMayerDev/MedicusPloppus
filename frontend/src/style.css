@@ -279,3 +279,14 @@ h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.015em; line-height: 1
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }
 }
+
+.emotion-badge {
+  position: absolute; left: 20px; bottom: 20px; padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: 20px; background: var(--surface);
+  color: var(--ink-2); font-size: 13px;
+}
+.emotion-happy { color: #31734c; }
+.emotion-sad { color: #446d98; }
+.emotion-angry { color: #a04c3a; }
+.emotion-dead { color: var(--ink); }
+.emotion-notice { text-align: center; font-size: 12px; color: var(--ink-3); padding: 4px 0; }

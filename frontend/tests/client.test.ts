@@ -4,7 +4,7 @@ import { VoiceClient } from "../src/voice/client";
 import { TranscriptNormalizer } from "../src/voice/normalize";
 import { readApiKey, saveApiKey } from "../src/voice/key-cookie";
 import { parseProviderEvent, parseSessionPlan } from "../src/voice/protocol";
-import type { Transcript, VoiceStatus } from "../src/voice/protocol";
+import type { EmotionDecisionEvent, Transcript, VoiceStatus } from "../src/voice/protocol";
 import { browser, cleanup, deferred, MockStream, requestBody, stubGlobal } from "./browser";
 
 function setup(options: Parameters<typeof browser>[0] = {}) {
@@ -12,9 +12,11 @@ function setup(options: Parameters<typeof browser>[0] = {}) {
   const errors: string[] = [];
   const captions: Transcript[] = [];
   const statuses: VoiceStatus[] = [];
-  const client = new VoiceClient((status) => statuses.push(status), (entry) => captions.push(entry), (error) => errors.push(error), s.element);
+  const emotions: EmotionDecisionEvent[] = [];
+  const client = new VoiceClient((status) => statuses.push(status), (entry) => captions.push(entry),
+    (error) => errors.push(error), s.element, (event) => emotions.push(event));
   cleanup(async () => { client.dispose(); await client.delivery; });
-  return { ...s, client, errors, captions, statuses };
+  return { ...s, client, errors, captions, statuses, emotions };
 }
 
 test("Live uses backend config, native WebRTC, and forwards only transcripts", async () => {
@@ -35,7 +37,9 @@ test("Live uses backend config, native WebRTC, and forwards only transcripts", a
   s.peer().channel.receive({ type: "session.started" });
   s.peer().channel.receive({ type: "session.input_transcript.delta", delta: "Hello", start_ms: 0, end_ms: 100 });
   await s.client.flush();
-  assert.equal(requestBody(s.requests.at(-1)!).events?.[0].text, "Hello");
+  const first = requestBody(s.requests.at(-1)!).events?.[0];
+  assert.ok(first?.type === "transcript");
+  assert.equal(first.text, "Hello");
   s.client.stop();
   assert.ok(s.stream.track.stopped);
   assert.equal(s.audio.srcObject, null);
@@ -43,7 +47,7 @@ test("Live uses backend config, native WebRTC, and forwards only transcripts", a
   s.peer().channel.receive({ type: "session.closed" });
   await s.client.delivery;
   const final = requestBody(s.requests.at(-1)!);
-  assert.ok(final.close && final.events?.[0].final);
+  assert.ok(final.close && final.events?.[0].type === "transcript" && final.events[0].final);
   assert.ok(s.peer().closed);
   for (const request of s.requests.filter((r) => r.url.startsWith("/api/"))) {
     assert.equal(request.options.credentials, "omit");
@@ -113,7 +117,9 @@ test("Transcript failures do not block audio; final snapshot repairs history", a
   await s.client.delivery;
   const final = requestBody(s.requests.at(-1)!);
   assert.ok(final.close);
-  assert.equal(final.events?.[0].text, "A cough");
+  const caption = final.events?.[0];
+  assert.ok(caption?.type === "transcript");
+  assert.equal(caption.text, "A cough");
 });
 
 test("Caption normalization preserves overlap and replaces partial Realtime text", () => {
@@ -149,4 +155,35 @@ test("Unknown JSON boundaries reject malformed events and connection plans", () 
   assert.throws(() => parseProviderEvent(null));
   assert.throws(() => parseSessionPlan({ session_id: "s1", provider: "wrong" }));
   assert.deepEqual(parseProviderEvent({ type: "future.event" }).type, "future.event");
+});
+
+test("Decisions run every two seconds, update UI events, sync, and stop with the session", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const s = setup();
+  await s.client.start("browser-key");
+  s.client.event({ type: "session.started" });
+  s.client.event({ type: "session.input_transcript.delta", delta: "I am worried", start_ms: 0, end_ms: 200 });
+  t.mock.timers.tick(1999);
+  assert.equal(s.requests.filter((r) => r.url.endsWith("/decisions")).length, 0);
+  t.mock.timers.tick(1);
+  // Drain the asynchronous fetch/json work without advancing polling timers.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(s.emotions[0].emotion, "sad");
+  const direct = s.requests.find((r) => r.url.endsWith("/decisions"))!;
+  assert.equal(new Headers(direct.options.headers).get("Authorization"), "Bearer browser-key");
+  assert.equal(direct.options.credentials, "omit");
+  await s.client.flush();
+  assert.ok(requestBody(s.requests.at(-1)!).events?.some((event) => event.type === "emotion.updated"));
+  t.mock.timers.tick(2000);
+  assert.equal(s.requests.filter((r) => r.url.endsWith("/decisions")).length, 1);
+  s.client.stop();
+  t.mock.timers.tick(4000);
+  assert.equal(s.requests.filter((r) => r.url.endsWith("/decisions")).length, 1);
+  s.client.event({ type: "session.closed" });
+  await s.client.delivery;
+  assert.ok(requestBody(s.requests.at(-1)!).events?.some((event) => event.type === "emotion.updated"));
+  for (const request of s.requests.filter((r) => r.url.startsWith("/api/"))) {
+    assert.ok(!String(request.options.body).includes("browser-key"));
+    assert.equal(new Headers(request.options.headers).get("Authorization"), null);
+  }
 });

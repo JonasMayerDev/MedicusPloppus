@@ -1,4 +1,5 @@
 // Line illustrations in the style of a clinical body chart. Pure SVG, no assets.
+import type { Emotion } from "../voice/protocol";
 
 type Point = [number, number];
 
@@ -45,22 +46,29 @@ export function BodyFigure() {
   );
 }
 
-export function FaceFigure({ talking = false }: { talking?: boolean }) {
+export function FaceFigure({ talking = false, emotion = null }: { talking?: boolean; emotion?: Emotion | null }) {
+  const brows = emotion === "angry" ? "M126 126 L149 134 M171 134 L194 126"
+    : emotion === "sad" ? "M126 134 Q138 130 149 125 M171 125 Q182 130 194 134"
+    : "M126 132 Q137 126 149 130 M171 130 Q183 126 194 132";
+  const mouth = emotion === "sad" || emotion === "angry" ? "M146 204 Q160 192 174 204"
+    : emotion === "dead" ? "M146 200 L174 200" : "M146 198 Q160 210 174 198";
   return (
-    <svg className="figure face-figure" viewBox="0 0 320 360" role="img" aria-label="Portrait of the patient">
+    <svg className="figure face-figure" viewBox="0 0 320 360" role="img" aria-label={`Portrait of the patient${emotion ? `: ${emotion}` : ""}`}>
       <path className="skin" d="M36 360 C46 306 96 284 132 276 L188 276 C224 284 274 306 284 360 Z" />
       <path className="skin" d="M134 222 L131 276 C146 292 174 292 189 276 L186 222 Z" />
       <path className="skin" d="M106 128 C95 122 90 140 97 154 C100 160 106 161 109 158" />
       <path className="skin" d="M214 128 C225 122 230 140 223 154 C220 160 214 161 211 158" />
       <path className="skin" d="M106 138 C106 84 134 60 160 60 C186 60 214 84 214 138 C214 184 194 226 160 234 C126 226 106 184 106 138 Z" />
       <path className="hair" d="M104 134 C98 82 128 50 162 52 C198 54 224 84 216 134 C212 110 200 96 182 90 C164 100 134 106 114 108 C109 116 106 125 104 134 Z" />
-      <path className="line thin" d="M126 132 Q137 126 149 130 M171 130 Q183 126 194 132" />
-      <ellipse className="eye" cx="138" cy="145" rx="4.2" ry="3.4" />
-      <ellipse className="eye" cx="182" cy="145" rx="4.2" ry="3.4" />
+      <path className="line thin" d={brows} />
+      {emotion === "dead" ? <path className="line thin" d="M133 141 L143 149 M143 141 L133 149 M177 141 L187 149 M187 141 L177 149" /> : <>
+        <ellipse className="eye" cx="138" cy="145" rx="4.2" ry="3.4" />
+        <ellipse className="eye" cx="182" cy="145" rx="4.2" ry="3.4" />
+      </>}
       <path className="line thin" d="M160 150 L156 176 Q160 181 167 177" />
-      {talking
+      {talking && emotion !== "dead"
         ? <ellipse className="mouth talking" cx="160" cy="199" rx="11" ry="5" />
-        : <path className="line" d="M146 198 Q160 204 174 198" />}
+        : <path className="line" d={mouth} />}
     </svg>
   );
 }

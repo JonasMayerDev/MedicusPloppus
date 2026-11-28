@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.consultations import IN_CONVERSATION, ConsultationError, ConsultationStore, summary
 from backend.voice.patient import PERSONAS, resume_prompt
 from backend.voice.providers.factory import create_provider
+from backend.voice.emotion import decision_configuration
 from backend.voice.sessions import SessionStore
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -24,7 +25,7 @@ class CreateSession(BaseModel):
     consultation_id: str | None = Field(default=None, max_length=64)
 
 
-class TranscriptBatch(BaseModel):
+class SessionBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     events: list[dict] = Field(default_factory=list, max_length=1000)
     close: bool = False
@@ -116,23 +117,27 @@ async def submit_consultation(id: str, body: SubmitDiagnosis):
 async def create_session(body: CreateSession, response: Response):
     response.headers["Cache-Control"] = "no-store"
     instructions = None
+    initial_emotion = None
     if body.consultation_id:
         consultation = consultation_call(consultations.get, body.consultation_id)
         if consultation["status"] != IN_CONVERSATION:
             raise HTTPException(409, "This session is no longer in conversation")
         instructions = resume_prompt(consultation["persona_id"], consultation["transcript"])
+        initial_emotion = consultation.get("emotion")
     provider = create_provider()
     config = provider.configuration(instructions)
     try:
         session = store.create(provider.name, config, consultation_id=body.consultation_id)
     except ValueError as exc:
         raise HTTPException(429, str(exc)) from None
+    session.emotion = initial_emotion
     connection = provider.connection(config)
-    return {"session_id": session.id, "provider": provider.name, "connection": connection}
+    return {"session_id": session.id, "provider": provider.name, "connection": connection,
+            "emotion_decision": decision_configuration(instructions or config["instructions"], initial_emotion)}
 
 
 @app.post("/api/voice/sessions/{id}/events")
-async def transcript_events(id: str, body: TranscriptBatch):
+async def session_events(id: str, body: SessionBatch):
     session = session_or_404(id)
     try:
         session.record(body.events, close=body.close)
@@ -140,10 +145,12 @@ async def transcript_events(id: str, body: TranscriptBatch):
         raise HTTPException(422, str(exc)) from None
     if session.consultation_id:
         try:
-            consultations.merge_transcript(session.consultation_id, session.id, session.transcripts.values())
+            consultations.merge_transcript(session.consultation_id, session.id, session.transcripts.values(),
+                                           session.emotion_events.values())
         except KeyError:
             pass
-    return {"status": "closed" if session.closed else "open", "transcript_items": len(session.transcripts)}
+    return {"status": "closed" if session.closed else "open", "transcript_items": len(session.transcripts),
+            "emotion": session.emotion, "emotion_events": len(session.emotion_events)}
 
 
 @app.get("/api/voice/sessions/{id}")
@@ -151,7 +158,8 @@ async def conversation(id: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
     session = session_or_404(id)
     return {"session_id": id, "provider": session.provider, "closed": session.closed,
-            "transcripts": list(session.transcripts.values())}
+            "transcripts": list(session.transcripts.values()), "emotion": session.emotion,
+            "emotion_events": list(session.emotion_events.values())}
 
 
 frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"

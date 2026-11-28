@@ -1,0 +1,38 @@
+services:
+  backend:
+    build:
+      context: .
+      target: backend-dev
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - medicus-dev-data:/app/backend/data
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"
+
+  frontend:
+    build:
+      context: .
+      target: frontend-dev
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+      VITE_USE_POLLING: "true"
+    volumes:
+      - ./frontend/src:/app/frontend/src
+      - ./frontend/index.html:/app/frontend/index.html
+      - ./frontend/vite.config.ts:/app/frontend/vite.config.ts
+      - ./frontend/tsconfig.json:/app/frontend/tsconfig.json
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+    depends_on:
+      - backend
+
+volumes:
+  medicus-dev-data:
+

@@ -12,6 +12,17 @@ export type VoiceStatus = "idle" | "connecting" | "listening" | "speaking" | "st
 export type Provider = "gpt_live" | "openai_realtime";
 export type Role = Transcript["role"];
 export type Timer = ReturnType<typeof setTimeout>;
+export const EMOTIONS = ["sad", "angry", "happy", "dead"] as const;
+export type Emotion = typeof EMOTIONS[number];
+export type EmotionDecisionEvent = {
+  type: "emotion.updated";
+  decision_id: string;
+  model: string;
+  emotion: Emotion;
+  sequence: number;
+};
+export type SessionEvent = Transcript | EmotionDecisionEvent;
+export type ProviderCommand = { type: "session.close" };
 
 export type EventSelector = { type: string; response_event?: string };
 export type LiveSessionConfig = {
@@ -21,7 +32,7 @@ export type LiveSessionConfig = {
   audio?: { output?: { voice?: string } };
   delegation?: {
     type: "responses";
-    responses: { model: string; instructions?: string; max_output_tokens?: number; tools?: unknown[] };
+    responses: { model: string; instructions?: string; max_output_tokens?: number; tools?: [] };
   };
   client?: {
     data_channel?: {
@@ -48,8 +59,17 @@ export type RealtimeSessionConfig = {
   };
 };
 
+export type EmotionDecisionConfig = {
+  model: string;
+  interval_ms: number;
+  patient_text: string;
+  initial_emotion: Emotion | null;
+  question: { type: "choice"; name: "patient_emotion"; instructions: string; choices: { value: Emotion; description: string }[] };
+};
+
 export type SessionPlan = {
   session_id: string;
+  emotion_decision: EmotionDecisionConfig;
 } & (
   | { provider: "gpt_live"; connection: { type: "live_direct"; url: string; session: LiveSessionConfig } }
   | { provider: "openai_realtime"; connection: { type: "realtime_direct"; url: string; session: RealtimeSessionConfig } }
@@ -57,15 +77,19 @@ export type SessionPlan = {
 
 // Only the fields consumed by the app are extracted from native JSON events.
 // Other event types remain valid and are ignored by the event handlers.
-export type ProviderEvent = {
+export type ResponseEvent = {
   type: string;
+  response_id?: string;
+  response?: { id?: string; status?: string };
+};
+export type ProviderEvent = ResponseEvent & {
   item_id?: string;
   delta?: string;
   transcript?: string;
   start_ms?: number;
   end_ms?: number;
-  event?: { type: string };
-  response?: { status: string };
+  delegation_id?: string;
+  event?: ResponseEvent;
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -75,14 +99,25 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function parseProviderEvent(value: unknown): ProviderEvent {
   if (!isRecord(value) || typeof value.type !== "string") throw new Error("Invalid provider event");
   return {
-    type: value.type,
+    ...parseResponseEvent(value),
     item_id: typeof value.item_id === "string" ? value.item_id : undefined,
     delta: typeof value.delta === "string" ? value.delta : undefined,
     transcript: typeof value.transcript === "string" ? value.transcript : undefined,
     start_ms: typeof value.start_ms === "number" ? value.start_ms : undefined,
     end_ms: typeof value.end_ms === "number" ? value.end_ms : undefined,
-    event: isRecord(value.event) && typeof value.event.type === "string" ? { type: value.event.type } : undefined,
-    response: isRecord(value.response) && typeof value.response.status === "string" ? { status: value.response.status } : undefined,
+    delegation_id: typeof value.delegation_id === "string" ? value.delegation_id : undefined,
+    event: isRecord(value.event) && typeof value.event.type === "string" ? parseResponseEvent(value.event) : undefined,
+  };
+}
+
+function parseResponseEvent(value: Record<string, unknown>): ResponseEvent {
+  return {
+    type: String(value.type),
+    response_id: typeof value.response_id === "string" ? value.response_id : undefined,
+    response: isRecord(value.response) ? {
+      id: typeof value.response.id === "string" ? value.response.id : undefined,
+      status: typeof value.response.status === "string" ? value.response.status : undefined,
+    } : undefined,
   };
 }
 
@@ -90,17 +125,33 @@ export function parseSessionPlan(value: unknown): SessionPlan {
   if (!isRecord(value) || typeof value.session_id !== "string" || !isRecord(value.connection)) {
     throw new Error("Invalid backend session plan");
   }
+  const decision = value.emotion_decision;
+  if (!isRecord(decision) || typeof decision.model !== "string" || !decision.model
+      || typeof decision.patient_text !== "string"
+      || !(decision.initial_emotion === null || EMOTIONS.some((emotion) => emotion === decision.initial_emotion))
+      || typeof decision.interval_ms !== "number" || !Number.isFinite(decision.interval_ms) || decision.interval_ms < 2000
+      || !isRecord(decision.question) || decision.question.type !== "choice" || decision.question.name !== "patient_emotion"
+      || typeof decision.question.instructions !== "string" || !Array.isArray(decision.question.choices)
+      || decision.question.choices.length !== EMOTIONS.length) {
+    throw new Error("Invalid backend emotion configuration");
+  }
+  const choices: unknown[] = decision.question.choices;
+  if (!EMOTIONS.every((emotion) => choices.some((choice) =>
+    isRecord(choice) && choice.value === emotion && typeof choice.description === "string"))) {
+    throw new Error("Invalid backend emotion configuration");
+  }
+  const emotion_decision = decision as unknown as EmotionDecisionConfig;
   const connection = value.connection;
   if (typeof connection.url !== "string" || !isRecord(connection.session) || typeof connection.session.model !== "string") {
     throw new Error("Invalid backend connection configuration");
   }
   if (value.provider === "gpt_live" && connection.type === "live_direct") {
-    return { session_id: value.session_id, provider: "gpt_live", connection: {
+    return { session_id: value.session_id, emotion_decision, provider: "gpt_live", connection: {
       type: "live_direct", url: connection.url, session: connection.session as LiveSessionConfig,
     } };
   }
   if (value.provider === "openai_realtime" && connection.type === "realtime_direct") {
-    return { session_id: value.session_id, provider: "openai_realtime", connection: {
+    return { session_id: value.session_id, emotion_decision, provider: "openai_realtime", connection: {
       type: "realtime_direct", url: connection.url, session: connection.session as unknown as RealtimeSessionConfig,
     } };
   }

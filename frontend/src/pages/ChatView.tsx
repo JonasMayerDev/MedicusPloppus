@@ -7,7 +7,8 @@ import { formatDuration } from "../format";
 import { navigate, paths } from "../router";
 import { VoiceClient } from "../voice/client";
 import { readApiKey } from "../voice/key-cookie";
-import type { VoiceStatus } from "../voice/protocol";
+import { EMOTION_ICONS } from "../voice/emotion";
+import type { Emotion, VoiceStatus } from "../voice/protocol";
 
 const TARGET_SECONDS = 30 * 60;
 
@@ -17,10 +18,12 @@ const voiceLabel: Record<VoiceStatus, string> = {
 };
 
 type Props = { consultation: Consultation; onChanged: () => void; onOpenSettings: () => void };
+type ChatEntry = TranscriptEntry | { key: string; emotion: Emotion };
 
 export default function ChatView({ consultation, onChanged, onOpenSettings }: Props) {
   const [status, setStatus] = useState<VoiceStatus>("idle");
-  const [live, setLive] = useState<TranscriptEntry[]>([]);
+  const [live, setLive] = useState<ChatEntry[]>([]);
+  const [emotion, setEmotion] = useState<Emotion | null>(consultation.emotion ?? null);
   const [error, setError] = useState("");
   const [missingKey, setMissingKey] = useState(false);
   const [view, setView] = useState<"face" | "body">("face");
@@ -37,7 +40,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   const connected = status === "listening" || status === "speaking";
   const running = status !== "idle";
   const entries = [...consultation.transcript, ...live];
-  const last = live.at(-1);
+  const last = live.filter((entry): entry is TranscriptEntry => "role" in entry).at(-1);
   const patientTalking = connected && last?.role === "assistant" && !last.final;
   const firstName = consultation.persona_name.split(" ")[0];
 
@@ -86,7 +89,11 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         const at = previous.findIndex((e) => e.key === entry.key);
         return at < 0 ? [...previous, entry] : previous.map((e, i) => (i === at ? entry : e));
       });
-    }, (message) => { if (client.current === voice) setError(message); }, audio.current);
+    }, (message) => { if (client.current === voice) setError(message); }, audio.current, (event) => {
+      if (client.current !== voice) return;
+      setEmotion(event.emotion);
+      setLive((previous) => [...previous, { key: `${index}:emotion:${event.decision_id}`, emotion: event.emotion }]);
+    });
     client.current = voice;
     void voice.start(key, consultation.id);
   }
@@ -123,8 +130,8 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }
   }
 
-  const main = view === "face" ? <FaceFigure talking={patientTalking} /> : <BodyFigure />;
-  const mini = view === "face" ? <BodyFigure /> : <FaceFigure talking={patientTalking} />;
+  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} /> : <BodyFigure />;
+  const mini = view === "face" ? <BodyFigure /> : <FaceFigure talking={patientTalking} emotion={emotion} />;
 
   return (
     <div className="consult">
@@ -134,6 +141,9 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
           <span className={`live-pill ${connected ? "on" : ""}`}>{connected ? "Live" : "Paused"}</span>
         </div>
         <div className="stage-main">{main}</div>
+        <div className={`emotion-badge emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
+          {emotion ? <><span aria-hidden="true">{EMOTION_ICONS[emotion]}</span> {emotion}</> : "Assessing emotion …"}
+        </div>
         <button type="button" className="stage-mini" onClick={() => setView(view === "face" ? "body" : "face")}
           aria-label={view === "face" ? "Show full body view" : "Show face view"}>
           {mini}
@@ -158,7 +168,9 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
               <p className="muted">Speak English. You can interrupt the patient at any time.</p>
             </div>
           )}
-          {entries.map((entry) => (
+          {entries.map((entry) => "emotion" in entry ? (
+            <p key={entry.key} className="emotion-notice">Emotion updated: {entry.emotion}</p>
+          ) : (
             <article key={entry.key} className={`bubble ${entry.role === "user" ? "doctor" : "patient"}`}>
               <span className="bubble-who">{entry.role === "user" ? "You" : firstName}</span>
               <p>{entry.text || "…"}</p>

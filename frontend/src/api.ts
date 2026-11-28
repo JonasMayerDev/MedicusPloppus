@@ -1,4 +1,5 @@
 // Typed access to the FastAPI consultation endpoints (backend/main.py).
+import type { Emotion, EmotionDecisionEvent } from "./voice/protocol";
 export type ConsultationStatus = "in_conversation" | "diagnosis_pending" | "evaluation";
 
 export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number };
@@ -26,6 +27,8 @@ export type ConsultationSummary = {
 
 export type Consultation = ConsultationSummary & {
   transcript: TranscriptEntry[];
+  emotion?: Emotion | null;
+  emotion_events?: (EmotionDecisionEvent & { key: string })[];
   diagnosis: string;
   next_steps: string;
 };
