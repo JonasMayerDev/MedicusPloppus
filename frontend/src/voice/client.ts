@@ -1,14 +1,27 @@
 import { TranscriptNormalizer } from "./normalize";
 import { isRecord, parseProviderEvent, parseSdpAnswer, parseSessionPlan } from "./protocol";
-import type { ProviderEvent, SessionPlan, Timer, Transcript, VoiceStatus } from "./protocol";
+import { EmotionMonitor } from "./emotion";
+import { api } from "../api";
+import type { DiagnosticEvent, DiagnosticUpdate } from "../diagnostics";
+import type { EmotionDecisionEvent, FunctionCall, ProviderCommand, ProviderEvent, SessionEvent, SessionPlan, Timer, Transcript, VoiceStatus } from "./protocol";
 
-// Native WebRTC audio only. Backend traffic is configuration and transcripts.
+type ToolResponse = { pending: number; calls: number; complete: boolean; cancelled: boolean; continued: boolean };
+
+// Native WebRTC audio; backend traffic is configuration, transcripts and emotion changes.
 export class VoiceClient {
   private readonly abort = new AbortController();
   private closed = false;
   private stopping = false;
   private ready = false;
-  private readonly pending = new Map<string, Transcript>();
+  private readonly pending = new Map<string, SessionEvent>();
+  private readonly emotionEvents = new Map<string, EmotionDecisionEvent>();
+  private emotionMonitor?: EmotionMonitor;
+  private readonly diagnosticEvents = new Map<string, string>();
+  private readonly handledCalls = new Set<string>();
+  private readonly activeResponses = new Map<string, string>();
+  private readonly toolResponses = new Map<string, ToolResponse>();
+  private realtimeResponding = false;
+  private pendingSteering = false;
   private peer: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
   private microphone: MediaStream | null = null;
@@ -27,6 +40,8 @@ export class VoiceClient {
     private readonly onTranscript: (transcript: Transcript) => void,
     private readonly onError: (message: string) => void,
     private readonly audio: HTMLAudioElement,
+    private readonly onEmotionChanged: (event: EmotionDecisionEvent) => void = () => {},
+    private readonly onDiagnostic: (update: DiagnosticUpdate) => void = () => {},
   ) {}
 
   async start(apiKey: string, consultationId?: string): Promise<void> {
@@ -81,6 +96,13 @@ export class VoiceClient {
       if (this.closed) return;
       this.plan = parseSessionPlan(await this.json(response, "Could not create a backend session"));
       this.normalizer = new TranscriptNormalizer(this.plan.provider);
+      this.emotionMonitor = new EmotionMonitor(apiKey.trim(), this.plan.emotion_decision,
+        () => [...(this.normalizer?.entries.values() ?? [])],
+        (event) => {
+          this.emotionEvents.set(event.decision_id, event);
+          this.onEmotionChanged(event);
+          this.enqueue(`emotion:${event.decision_id}`, event);
+        }, this.onError, () => [...this.diagnosticEvents.values()]);
       if (this.closed) { void this.flush(true); return; }
       const sdp = peer.localDescription?.sdp;
       if (!sdp) throw new Error("No WebRTC offer available.");
@@ -144,10 +166,14 @@ export class VoiceClient {
     if (["session.started", "session.created", "session.updated"].includes(event.type)) {
       clearTimeout(this.connectTimer);
       this.ready = true;
-      if (!this.stopping) this.onStatus("listening");
+      if (!this.closed && !this.stopping) {
+        this.onStatus("listening");
+        this.emotionMonitor?.start();
+      }
     }
     if (!this.stopping && event.type === "input_audio_buffer.speech_started") this.onStatus("speaking");
     if (!this.stopping && event.type === "input_audio_buffer.speech_stopped") this.onStatus("listening");
+    this.handleTools(event);
     for (const transcript of this.normalizer?.event(event) ?? []) this.publish(transcript);
     if (event.type === "session.closed") { this.dispose(); return; }
     if (event.type === "error" || event.type === "conversation.item.input_audio_transcription.failed" ||
@@ -159,7 +185,102 @@ export class VoiceClient {
 
   private publish(transcript: Transcript): void {
     this.onTranscript(transcript);
-    this.pending.set(transcript.item_id, transcript);
+    this.enqueue(`transcript:${transcript.item_id}`, transcript);
+  }
+
+  /** Simulation context is separate from spoken transcripts, but also feeds Decisions. */
+  observeDiagnostic(event: DiagnosticEvent): void {
+    if (this.closed || this.stopping || this.diagnosticEvents.has(event.id)) return;
+    this.diagnosticEvents.set(event.id, event.message);
+    if (!event.steering || !this.ready) return;
+    if (this.plan?.provider === "gpt_live") {
+      this.send({ type: "session.instructions.append", event_id: `diagnostic_${event.id}`,
+        delegation_id: null, content: event.steering });
+    } else {
+      this.send({ type: "conversation.item.create", item: { type: "message", role: "system",
+        content: [{ type: "input_text", text: event.steering }] } });
+      if (this.realtimeResponding) this.pendingSteering = true;
+      else this.send({ type: "response.create" });
+    }
+  }
+
+  private send(command: ProviderCommand): void {
+    if (!this.closed && !this.stopping && this.channel?.readyState === "open") this.channel.send(JSON.stringify(command));
+  }
+
+  private handleTools(event: ProviderEvent): void {
+    if (this.closed || this.stopping || !this.plan) return;
+    const live = this.plan.provider === "gpt_live";
+    const native = live ? event.event : event;
+    if (!native) return;
+    const context = live ? event.delegation_id ?? "live" : "realtime";
+    if (native.type === "response.created") {
+      if (native.response?.id) this.activeResponses.set(context, native.response.id);
+      if (!live) this.realtimeResponding = true;
+    }
+    const key = native.response_id ?? native.response?.id ?? this.activeResponses.get(context) ?? context;
+    const response = this.toolResponses.get(key) ?? { pending: 0, calls: 0, complete: false, cancelled: false, continued: false };
+    this.toolResponses.set(key, response);
+    if (native.type === "response.output_item.done" && native.item && !this.handledCalls.has(native.item.call_id)) {
+      this.handledCalls.add(native.item.call_id);
+      response.calls++;
+      response.pending++;
+      void this.executeTool(native.item, live).finally(() => {
+        response.pending--;
+        this.continueToolResponse(response);
+      });
+    }
+    if (native.type === (live ? "response.completed" : "response.done") || native.type === "response.failed") {
+      response.complete = true;
+      response.cancelled = native.type === "response.failed" || ["cancelled", "failed", "incomplete"].includes(native.response?.status ?? "");
+      if (!live) this.realtimeResponding = false;
+      this.continueToolResponse(response);
+      if (!live && this.pendingSteering && (!response.calls || response.cancelled)) {
+        this.pendingSteering = false;
+        this.send({ type: "response.create" });
+      }
+    }
+  }
+
+  private continueToolResponse(response: ToolResponse): void {
+    if (!response.calls || response.pending || !response.complete || response.cancelled || response.continued) return;
+    response.continued = true;
+    this.pendingSteering = false;
+    this.send({ type: "response.create" });
+  }
+
+  private async executeTool(call: FunctionCall, live: boolean): Promise<void> {
+    let result: unknown;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    this.abort.signal.addEventListener("abort", abort, { once: true });
+    const timeout = setTimeout(abort, 10000);
+    try {
+      const args: unknown = JSON.parse(call.arguments);
+      if (call.name !== "set_diagnostic_permission" || !isRecord(args) || Object.keys(args).length !== 2
+          || typeof args.action_id !== "string" || typeof args.granted !== "boolean" || !this.plan) {
+        throw new Error("Use set_diagnostic_permission with exactly action_id and granted (boolean).");
+      }
+      const update = await api.diagnosticPermission(this.plan.session_id,
+        { call_id: call.call_id, action_id: args.action_id, granted: args.granted }, controller.signal);
+      if (this.closed || this.stopping) return;
+      if (!update.event || !update.permissions) throw new Error("Invalid permission response");
+      this.observeDiagnostic(update.event);
+      this.onDiagnostic(update);
+      result = { ok: true, action_id: args.action_id, granted: args.granted };
+    } catch (error) {
+      result = { ok: false, error: error instanceof Error ? error.message : "Permission could not be recorded" };
+      if (!this.closed && !this.stopping) this.onError("Could not confirm the permission update. Please retry the consent discussion.");
+    } finally {
+      clearTimeout(timeout);
+      this.abort.signal.removeEventListener("abort", abort);
+    }
+    this.send({ type: live ? "response.item.create" : "conversation.item.create",
+      item: { type: "function_call_output", call_id: call.call_id, output: JSON.stringify(result) } });
+  }
+
+  private enqueue(key: string, event: SessionEvent): void {
+    this.pending.set(key, event);
     if (!this.syncTimer && !this.closed) this.syncTimer = setTimeout(() => { this.syncTimer = undefined; void this.flush(); }, 200);
   }
 
@@ -168,7 +289,7 @@ export class VoiceClient {
     this.syncTimer = undefined;
     if (!this.plan) return this.delivery;
     // Send a final full snapshot to repair transient failures in earlier batches.
-    const events = close ? [...(this.normalizer?.entries.values() ?? [])] : [...this.pending.values()];
+    const events = close ? [...(this.normalizer?.entries.values() ?? []), ...this.emotionEvents.values()] : [...this.pending.values()];
     this.pending.clear();
     if (!close && !events.length) return this.delivery;
     const url = `/api/voice/sessions/${this.plan.session_id}/events`;
@@ -183,7 +304,7 @@ export class VoiceClient {
         if (!response.ok) throw new Error("Transcript sync failed");
         this.syncError = false;
       } catch {
-        if (!this.syncError) this.onError("The transcript could not be saved. Audio is not affected.");
+        if (!this.syncError) this.onError("The conversation and emotions could not be saved. Audio is not affected.");
         this.syncError = true;
       } finally { clearTimeout(timer); }
     });
@@ -198,6 +319,7 @@ export class VoiceClient {
   stop(): void {
     if (this.closed || this.stopping) return;
     this.stopping = true;
+    this.emotionMonitor?.stop();
     this.releaseAudio();
     if (this.ready && this.plan?.provider === "gpt_live" && this.channel?.readyState === "open") {
       this.onStatus("stopping");
@@ -214,6 +336,7 @@ export class VoiceClient {
   dispose(): void {
     if (this.closed) return;
     this.closed = true;
+    this.emotionMonitor?.stop();
     clearTimeout(this.connectTimer);
     clearTimeout(this.closeTimer);
     clearTimeout(this.disconnectTimer);

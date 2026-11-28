@@ -3,6 +3,7 @@
 import os
 
 from backend.voice.patient import default_prompt
+from backend.diagnostics import CONSENT_INSTRUCTIONS, LIVE_CONSENT_POLICY, consent_tool
 
 
 class GPTLiveProvider:
@@ -16,6 +17,8 @@ class GPTLiveProvider:
             # Env overrides only apply to the default patient; a consultation's persona always wins.
             voice = os.getenv("OPENAI_LIVE_INSTRUCTIONS", voice)
             reasoning = os.getenv("OPENAI_LIVE_BACKEND_INSTRUCTIONS", reasoning)
+        voice += "\n" + LIVE_CONSENT_POLICY
+        reasoning += "\n" + CONSENT_INSTRUCTIONS
         return {
             "store": False,
             "model": os.getenv("OPENAI_LIVE_MODEL", "gpt-live-1.1"),
@@ -26,11 +29,13 @@ class GPTLiveProvider:
                 "responses": {
                     "max_output_tokens": 512,
                     "instructions": reasoning,
-                    "tools": [],
+                    "tools": [consent_tool()],
+                    "tool_choice": "auto",
                     "model": os.getenv("OPENAI_LIVE_BACKEND_MODEL", "gpt-6-luna"),
                 },
             },
-            "client": {"data_channel": {"allowed_client_events": ["session.close"],
+            "client": {"data_channel": {"allowed_client_events": ["session.close", "response.item.create", "response.create",
+                                                                  "session.instructions.append"],
                                         "allowed_server_events": "all"}},
         }
 

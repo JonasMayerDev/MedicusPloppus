@@ -1,4 +1,13 @@
-// Line illustrations in the style of a clinical body chart. Pure SVG, no assets.
+// Transparent patient images with SVG fallbacks and the same examination targets.
+import { useState } from "react";
+import type { PatientAppearance } from "../api";
+import type { Emotion } from "../voice/protocol";
+
+function useAppearanceImage(candidates: (string | null | undefined)[]) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const url = candidates.find((candidate): candidate is string => !!candidate && !failed.includes(candidate));
+  return { url, onError: () => { if (url) setFailed((previous) => [...previous, url]); } };
+}
 
 type Point = [number, number];
 
@@ -32,22 +41,54 @@ const OUTLINE = smoothPath([
   ...HALF.slice(0, -1).reverse().map(([x, y]): Point => [200 - x, y]),
 ]);
 
-export function BodyFigure() {
+const BODY_TARGETS: { id: string; x: number; y: number; rx: number; ry: number }[] = [
+  { id: "head", x: 100, y: 35, rx: 23, ry: 26 },
+  { id: "chest", x: 100, y: 116, rx: 32, ry: 34 },
+  { id: "abdomen", x: 100, y: 191, rx: 28, ry: 40 },
+  { id: "right_arm", x: 55, y: 166, rx: 13, ry: 55 },
+  { id: "left_arm", x: 145, y: 166, rx: 13, ry: 55 },
+  { id: "right_hand", x: 40, y: 250, rx: 15, ry: 23 },
+  { id: "left_hand", x: 160, y: 250, rx: 15, ry: 23 },
+  { id: "right_leg", x: 78, y: 342, rx: 18, ry: 85 },
+  { id: "left_leg", x: 122, y: 342, rx: 18, ry: 85 },
+];
+
+export function BodyFigure({ onExamine, permissions = {}, disabled = false, appearance }: {
+  onExamine?: (actionId: string) => void; permissions?: Record<string, boolean>; disabled?: boolean; appearance?: PatientAppearance;
+}) {
+  const image = useAppearanceImage([appearance?.body]);
   return (
-    <svg className="figure body-figure" viewBox="0 0 200 450" role="img" aria-label="Schematic full-body view of the patient">
+    <svg className="figure body-figure" viewBox="0 0 200 450" role={onExamine ? "group" : "img"} aria-label="Full-body view of the patient">
+      {image.url ? <image key={image.url} href={image.url} x="0" y="0" width="200" height="450" preserveAspectRatio="xMidYMid meet" onError={image.onError} /> : <>
       <line className="midline" x1="100" y1="8" x2="100" y2="440" />
       <path className="skin" d={OUTLINE} />
       <ellipse className="skin" cx="100" cy="36" rx="20" ry="24" />
       {/* Clinical convention: the patient's right side is on the viewer's left. */}
       <text className="side" x="26" y="30">R</text>
       <text className="side" x="166" y="30">L</text>
+      </>}
+      {onExamine && BODY_TARGETS.map((target) => <ellipse key={target.id}
+        className={`body-target ${permissions[target.id] ? "permitted" : "locked"}`}
+        cx={target.x} cy={target.y} rx={target.rx} ry={target.ry}
+        role="button" tabIndex={disabled ? -1 : 0} aria-disabled={disabled}
+        aria-label={`Examine ${target.id.replaceAll("_", " ")}${permissions[target.id] ? ": permission granted" : ": permission not granted"}`}
+        onClick={() => { if (!disabled) onExamine(target.id); }}
+        onKeyDown={(e) => { if (!disabled && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onExamine(target.id); } }}>
+        <title>{target.id.replaceAll("_", " ")} · {permissions[target.id] ? "permission granted" : "ask permission first"}</title>
+      </ellipse>)}
     </svg>
   );
 }
 
-export function FaceFigure({ talking = false }: { talking?: boolean }) {
+export function FaceFigure({ talking = false, emotion = null, appearance }: {
+  talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance;
+}) {
+  const emotionalImage = emotion ? appearance?.emotions[emotion] : undefined;
+  const image = useAppearanceImage([emotionalImage, appearance?.face]);
+  const description = image.url && image.url === emotionalImage ? `Portrait of the patient: ${emotion}` : "Standard portrait of the patient";
   return (
-    <svg className="figure face-figure" viewBox="0 0 320 360" role="img" aria-label="Portrait of the patient">
+    <svg className="figure face-figure" viewBox="0 0 320 360" role="img" aria-label={description}>
+      {image.url ? <image key={image.url} href={image.url} x="0" y="0" width="320" height="360" preserveAspectRatio="xMidYMid meet" onError={image.onError} /> : <>
       <path className="skin" d="M36 360 C46 306 96 284 132 276 L188 276 C224 284 274 306 284 360 Z" />
       <path className="skin" d="M134 222 L131 276 C146 292 174 292 189 276 L186 222 Z" />
       <path className="skin" d="M106 128 C95 122 90 140 97 154 C100 160 106 161 109 158" />
@@ -58,9 +99,10 @@ export function FaceFigure({ talking = false }: { talking?: boolean }) {
       <ellipse className="eye" cx="138" cy="145" rx="4.2" ry="3.4" />
       <ellipse className="eye" cx="182" cy="145" rx="4.2" ry="3.4" />
       <path className="line thin" d="M160 150 L156 176 Q160 181 167 177" />
-      {talking
+      {talking && emotion !== "dead"
         ? <ellipse className="mouth talking" cx="160" cy="199" rx="11" ry="5" />
         : <path className="line" d="M146 198 Q160 204 174 198" />}
+      </>}
     </svg>
   );
 }

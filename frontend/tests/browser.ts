@@ -1,6 +1,7 @@
 import { afterEach } from "node:test";
 import { strict as assert } from "node:assert";
-import type { Provider, ProviderEvent, SessionPlan, Transcript } from "../src/voice/protocol";
+import { EMOTIONS } from "../src/voice/protocol";
+import type { EmotionDecisionConfig, Provider, ProviderCommand, ProviderEvent, SessionEvent, SessionPlan } from "../src/voice/protocol";
 
 const originals = new Map<string, PropertyDescriptor | undefined>();
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -38,11 +39,11 @@ export class MockStream {
 class MockChannel {
   readyState: RTCDataChannelState = "open";
   closed = false;
-  readonly sent: ProviderEvent[] = [];
+  readonly sent: ProviderCommand[] = [];
   onmessage: ((event: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  send(raw: string): void { this.sent.push(JSON.parse(raw) as ProviderEvent); }
+  send(raw: string): void { this.sent.push(JSON.parse(raw) as ProviderCommand); }
   receive(event: ProviderEvent): void { this.onmessage?.({ data: JSON.stringify(event) }); }
   close(): void { this.closed = true; this.readyState = "closed"; this.onclose?.(); }
 }
@@ -71,7 +72,7 @@ export type Request = { url: string; options: RequestInit };
 export type WireBody = {
   session?: { instructions: string };
   transport?: { type: string; sdp: string };
-  events?: Transcript[];
+  events?: SessionEvent[];
   close?: boolean;
 };
 
@@ -86,15 +87,22 @@ export function deferred<T>() {
   return { promise, resolve };
 }
 
+export const emotionConfig: EmotionDecisionConfig = {
+  model: "gpt-6-luna", interval_ms: 2000,
+  patient_text: "backend patient", initial_emotion: null,
+  question: { type: "choice", name: "patient_emotion", instructions: "Assess the patient",
+    choices: EMOTIONS.map((value) => ({ value, description: value })) },
+};
+
 function plan(provider: Provider): SessionPlan {
   if (provider === "gpt_live") return {
-    session_id: "s1", provider,
+    session_id: "s1", provider, emotion_decision: emotionConfig,
     connection: { type: "live_direct", url: "https://api.openai.com/v1/live/sessions", session: {
       model: "backend-model", instructions: "backend patient", audio: { output: { voice: "stone" } },
     } },
   };
   return {
-    session_id: "s1", provider,
+    session_id: "s1", provider, emotion_decision: emotionConfig,
     connection: { type: "realtime_direct", url: "https://api.openai.com/v1/realtime/calls", session: {
       type: "realtime", model: "backend-model", instructions: "backend patient", output_modalities: ["audio"],
       audio: {
@@ -127,7 +135,16 @@ export function browser(options: {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     requests.push({ url, options: init });
     if (url === "/api/voice/sessions") return Response.json(plan(options.provider ?? "gpt_live"));
+    if (url.endsWith("/diagnostics/permission")) {
+      const body = JSON.parse(String(init.body)) as { action_id: string; granted: boolean; call_id: string };
+      return Response.json({ permissions: { [body.action_id]: body.granted }, event: {
+        type: "diagnostic", id: body.call_id, key: `diagnostic:${body.call_id}`, created_at: 1,
+        action_id: body.action_id, label: body.action_id, kind: "body", images: [],
+        status: body.granted ? "approved" : "revoked", granted: body.granted, message: "Patient consent recorded",
+      } });
+    }
     if (url.startsWith("/api/")) return Response.json({ status: "ok" });
+    if (url.endsWith("/decisions")) return Response.json({ answers: [{ type: "choice", name: "patient_emotion", choice: "sad" }] });
     if (url.endsWith("/realtime/calls")) return new Response("answer", { status: 201 });
     return Response.json({ session: { id: "live-test" }, transport: { sdp: "answer" } }, { status: 201 });
   };

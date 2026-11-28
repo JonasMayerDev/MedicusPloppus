@@ -5,12 +5,16 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from backend.consultations import IN_CONVERSATION, ConsultationError, ConsultationStore, summary
 from backend.voice.patient import persona as find_persona, personas as list_personas, resume_prompt
 from backend.voice.providers.factory import create_provider
+from backend.voice.emotion import decision_configuration
 from backend.voice.sessions import SessionStore
+from backend.diagnostics import ACTIONS, diagnostic_context, image_files
+from backend.patient_images import appearance_image, patient_appearance
 
 load_dotenv(Path(__file__).with_name(".env"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -24,7 +28,7 @@ class CreateSession(BaseModel):
     consultation_id: str | None = Field(default=None, max_length=64)
 
 
-class TranscriptBatch(BaseModel):
+class SessionBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     events: list[dict] = Field(default_factory=list, max_length=1000)
     close: bool = False
@@ -50,6 +54,19 @@ class SubmitDiagnosis(BaseModel):
     next_steps: str = Field(default="", max_length=10_000)
 
 
+class DiagnosticPermission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action_id: str = Field(min_length=1, max_length=100)
+    call_id: str = Field(min_length=1, max_length=100)
+    granted: StrictBool
+
+
+class PerformDiagnostic(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action_id: str = Field(min_length=1, max_length=100)
+    request_id: str = Field(min_length=1, max_length=100)
+
+
 def session_or_404(id):
     try:
         return store.get(id)
@@ -72,8 +89,19 @@ async def health():
 
 
 @app.get("/api/personas")
-async def personas():
-    return list_personas()
+async def personas(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return [{**persona, "appearance": patient_appearance(persona["id"])} for persona in list_personas()]
+
+
+@app.get("/api/personas/{id}/appearance/{view}")
+async def patient_portrait(id: str, view: str):
+    if find_persona(id) is None:
+        raise HTTPException(404, "Unknown patient")
+    image = appearance_image(id, view)
+    if image is None:
+        raise HTTPException(404, "No patient portrait configured")
+    return FileResponse(image, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/api/consultations")
@@ -94,7 +122,8 @@ async def create_consultation(body: CreateConsultation):
 @app.get("/api/consultations/{id}")
 async def get_consultation(id: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
-    return consultation_call(consultations.get, id)
+    consultation = consultation_call(consultations.get, id)
+    return {**consultation, "appearance": patient_appearance(consultation["persona_id"])}
 
 
 @app.patch("/api/consultations/{id}")
@@ -112,10 +141,43 @@ async def submit_consultation(id: str, body: SubmitDiagnosis):
     return consultation_call(consultations.submit, id, body.diagnosis, body.next_steps)
 
 
+@app.get("/api/diagnostics")
+async def diagnostic_catalog():
+    return list(ACTIONS.values())
+
+
+@app.post("/api/voice/sessions/{id}/diagnostics/permission")
+async def diagnostic_permission(id: str, body: DiagnosticPermission):
+    session = session_or_404(id)
+    if session.closed or not session.consultation_id:
+        raise HTTPException(409, "Patient permission requires an active consultation voice session")
+    return consultation_call(consultations.diagnostic_action, session.consultation_id,
+                             body.action_id, f"{session.id}:{body.call_id}", granted=body.granted)
+
+
+@app.post("/api/consultations/{id}/diagnostics/perform")
+async def perform_diagnostic(id: str, body: PerformDiagnostic):
+    return consultation_call(consultations.diagnostic_action, id, body.action_id, body.request_id)
+
+
+@app.get("/api/consultations/{id}/diagnostics/{event_id}/images/{name}")
+async def diagnostic_image(id: str, event_id: str, name: str):
+    consultation = consultation_call(consultations.get, id)
+    event = next((e for e in consultation.get("diagnostic_events", []) if e["id"] == event_id), None)
+    if not event or event["status"] != "completed" or name not in [image["name"] for image in event["images"]]:
+        raise HTTPException(404, "Unknown diagnostic image")
+    path = next((p for p in image_files(consultation["persona_id"], event["action_id"]) if p.name == name), None)
+    if path is None:
+        raise HTTPException(404, "Diagnostic image is no longer available")
+    return FileResponse(path, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
 @app.post("/api/voice/sessions", status_code=201)
 async def create_session(body: CreateSession, response: Response):
     response.headers["Cache-Control"] = "no-store"
     instructions = None
+    initial_emotion = None
+    simulation_context = []
     if body.consultation_id:
         consultation = consultation_call(consultations.get, body.consultation_id)
         if consultation["status"] != IN_CONVERSATION:
@@ -124,18 +186,25 @@ async def create_session(body: CreateSession, response: Response):
             instructions = resume_prompt(consultation["persona_id"], consultation["transcript"])
         except KeyError:
             raise HTTPException(409, "The patient prompt for this session no longer exists") from None
+        initial_emotion = consultation.get("emotion")
+        instructions += diagnostic_context(consultation)
+        simulation_context = [e["message"] for e in consultation.get("diagnostic_events", [])[-20:]]
     provider = create_provider()
     config = provider.configuration(instructions)
     try:
         session = store.create(provider.name, config, consultation_id=body.consultation_id)
     except ValueError as exc:
         raise HTTPException(429, str(exc)) from None
+    session.emotion = initial_emotion
     connection = provider.connection(config)
-    return {"session_id": session.id, "provider": provider.name, "connection": connection}
+    emotion_config = decision_configuration(instructions or config["instructions"], initial_emotion)
+    emotion_config["simulation_context"] = simulation_context
+    return {"session_id": session.id, "provider": provider.name, "connection": connection,
+            "emotion_decision": emotion_config}
 
 
 @app.post("/api/voice/sessions/{id}/events")
-async def transcript_events(id: str, body: TranscriptBatch):
+async def session_events(id: str, body: SessionBatch):
     session = session_or_404(id)
     try:
         session.record(body.events, close=body.close)
@@ -143,10 +212,12 @@ async def transcript_events(id: str, body: TranscriptBatch):
         raise HTTPException(422, str(exc)) from None
     if session.consultation_id:
         try:
-            consultations.merge_transcript(session.consultation_id, session.id, session.transcripts.values())
+            consultations.merge_transcript(session.consultation_id, session.id, session.transcripts.values(),
+                                           session.emotion_events.values())
         except KeyError:
             pass
-    return {"status": "closed" if session.closed else "open", "transcript_items": len(session.transcripts)}
+    return {"status": "closed" if session.closed else "open", "transcript_items": len(session.transcripts),
+            "emotion": session.emotion, "emotion_events": len(session.emotion_events)}
 
 
 @app.get("/api/voice/sessions/{id}")
@@ -154,7 +225,8 @@ async def conversation(id: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
     session = session_or_404(id)
     return {"session_id": id, "provider": session.provider, "closed": session.closed,
-            "transcripts": list(session.transcripts.values())}
+            "transcripts": list(session.transcripts.values()), "emotion": session.emotion,
+            "emotion_events": list(session.emotion_events.values())}
 
 
 frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"

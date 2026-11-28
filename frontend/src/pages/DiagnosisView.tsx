@@ -2,6 +2,9 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Consultation } from "../api";
 import StatusBadge from "../components/StatusBadge";
+import DiagnosticCard from "../components/DiagnosticCard";
+import DiagnosticGallery from "../components/DiagnosticGallery";
+import type { DiagnosticEvent } from "../diagnostics";
 import { formatDate, formatDuration } from "../format";
 import { navigate, paths } from "../router";
 
@@ -15,6 +18,7 @@ export default function DiagnosisView({ consultation }: Props) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [finding, setFinding] = useState<DiagnosticEvent | null>(null);
   const firstName = consultation.persona_name.split(" ")[0];
 
   async function run(action: () => Promise<void>) {
@@ -116,9 +120,12 @@ export default function DiagnosisView({ consultation }: Props) {
                 {entry.text}
               </p>
             ))}
+            {(consultation.diagnostic_events ?? []).map((event) =>
+              <DiagnosticCard key={event.id} event={event} onOpen={setFinding} />)}
           </div>
         </aside>
       </div>
+      {finding && <DiagnosticGallery key={finding.id} event={finding} onClose={() => setFinding(null)} standalone />}
     </div>
   );
 }

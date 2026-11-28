@@ -28,7 +28,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173**, enter your API key and start Voice Mode. Speak to
+Open **http://localhost:5173**, add your API key under Settings and start a conversation. Speak to
 the patient (e.g. Mia, in German); speak during an answer to test interruptions. Native WebRTC
 handles audio playback. Stop releases the microphone immediately, ends the
 connection, and syncs a final transcript snapshot. The transcript remains visible.
@@ -36,7 +36,7 @@ connection, and syncs a final transcript snapshot. The transcript remains visibl
 The API key is saved in a JavaScript-readable cookie for **30 days**. The UI has a
 delete button. The cookie uses `SameSite=Strict`, and `Secure` on HTTPS. Backend API
 fetches use `credentials: "omit"`; the key is used only to authenticate the direct
-OpenAI request. As with any same-origin cookie, normal page requests can include
+OpenAI requests. As with any same-origin cookie, normal page requests can include
 it in their Cookie header; the backend does not read or use it. No backend API key
 or ephemeral credentials are needed.
 
@@ -67,6 +67,38 @@ Provider-specific session configuration is in `backend/voice/providers/`;
 native event normalization is in `frontend/src/voice/normalize.ts`.
 The frontend uses React + TypeScript. Transport, cookie handling, event
 normalization and tests are TypeScript too, with strict type checking.
+
+## Automatic emotion assessment
+
+Every two seconds, the browser checks for new conversation text and sends it to
+[OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions) using
+`gpt-6-luna` and the same browser API key. The backend supplies the model and
+classification question; `OPENAI_EMOTION_MODEL` selects the decision model
+(currently the Decisions API supports `gpt-6-luna`). The patient profile, previous
+emotion and most recent 40 transcript segments (at most 16,000 text characters)
+are included. Partial transcripts are assessed too. Empty or unchanged snapshots
+are skipped to limit cost; at most one request runs at a time, with an 8s timeout.
+The backend supplies the selected patient's text in `emotion_decision.patient_text`,
+including previous conversation when resuming. Classification instructions ask
+for realistic reactions consistent with this person's personality, fears and
+medical situation, with proportionate changes and emotional continuity.
+
+Choices are `sad`, `angry`, `happy`, `dead`. With these four choices, `happy` also
+covers calm/neutral conversation; `dead` requires an explicitly established death
+in the simulation. Changes update the badge, the patient portrait's expression,
+and add a small chat notice. They
+are forwarded as `emotion.updated` events and logged on INFO with session ID,
+decision ID, model and emotion. Repeated identical emotions do not spam the chat
+or backend. Voice emotion tools and forced emotion delegation have been removed.
+The current emotion and decision history are saved with the consultation JSON;
+resuming restores that emotion as the classifier's initial state. Existing
+consultation files without emotion fields continue to work. This changes the
+displayed emotion, not the voice model's emotional delivery.
+
+Stop cancels polling and in-flight decisions immediately. Decision failures show
+an error and retry on a later tick without stopping voice audio. The key continues
+to be used only in direct OpenAI requests. A two-second interval is a polling
+cadence, not a guarantee of two-second latency or perfect emotion classification.
 
 ## Training sessions
 
@@ -107,38 +139,134 @@ difficulty: 3
 | `POST /api/consultations/{id}/finish` | Conversation → diagnosis pending |
 | `POST /api/consultations/{id}/submit` | `{diagnosis, next_steps}` → evaluation (read-only) |
 
+## Diagnostic examinations and patient consent
+
+Patient body/face portraits live separately from findings:
+`backend/patient_assets/{persona_id}/appearance/body/` for the full body,
+`appearance/face/default/` for the standard close-up, and `appearance/face/{emotion}/`
+for `sad`, `angry`, `happy`, `dead`. Put one transparent PNG/WebP in each desired
+folder. A missing emotion image falls back to the standard face; if no image is
+available, the SVG drawing remains visible. See the
+[patient image guide](backend/patient_assets/README.md) for sizing and placement.
+
+Ask the patient for permission before examining a body area or making a referral.
+The patient uses `set_diagnostic_permission(action_id, granted)` to approve,
+decline or withdraw permission for that specific action. It may ask for an
+explanation or need convincing, depending on its personality. GPT Live delegates
+permission decisions to its Responses model; Realtime calls the tool directly.
+Approval does not automatically perform the action.
+
+Switch the avatar to **Body** and click an area. Without consent, the examination
+is blocked and logged in chat; `session.instructions.append` steers Live to react
+to the attempted examination. Realtime receives the same context as a system
+conversation item. This incident also enters the independent emotion assessment,
+even if no new speech has been transcribed. **Überweisung durchführen** opens
+X-ray, ultrasound, MRI and blood test actions; each stays disabled until approved.
+The backend checks permission again before returning any finding.
+
+Put zero or more images in each patient's action directory. For example:
+
+```text
+backend/patient_assets/mia-wagner/body/left_hand/01_front.jpg
+backend/patient_assets/mia-wagner/body/left_hand/02_back.jpg
+backend/patient_assets/mia-wagner/diagnostics/xray/01_chest.png
+```
+
+See [the asset folder guide](backend/patient_assets/README.md) for all action IDs
+and formats. Empty folders return “dieses Diagnose tool wird nicht benötigt und
+hat nichts mit der Erkrankung zu tun”. No example medical findings are invented.
+Popups over the patient panel cycle through all views using buttons or arrow
+keys; Escape closes them. The chat includes a thumbnail and a button to reopen
+the finding. Permissions, attempts and image references persist with the
+consultation, including in the later diagnosis/evaluation conversation record.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/diagnostics` | Body/referral action catalogue |
+| `POST /api/voice/sessions/{id}/diagnostics/permission` | Model tool result `{call_id, action_id, granted}` |
+| `POST /api/consultations/{id}/diagnostics/perform` | Execute `{request_id, action_id}` after the backend consent check |
+| `GET /api/consultations/{id}/diagnostics/{event_id}/images/{filename}` | Retrieve a recorded finding |
+
+Start a new voice connection after updating the tool configuration. In dev, no
+image rebuild is needed; the release includes the patient asset folders at build.
+
 ## Backend conversation access
 
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/voice/sessions` with `{}` or `{consultation_id}` | Returns session ID, provider, connection URL and backend-selected config |
-| `POST /api/voice/sessions/{id}/events` | Receives transcript snapshots in `{events: [...], close: false}` |
-| `GET /api/voice/sessions/{id}` | Returns accumulated user/assistant transcripts and closed status |
+| `POST /api/voice/sessions/{id}/events` | Receives transcripts and emotion changes in `{events: [...], close: false}` |
+| `GET /api/voice/sessions/{id}` | Returns transcripts, current emotion, emotion decision history and closed status |
 | `GET /health` | Healthcheck |
 
 Snapshots contain `item_id`, `role`, `text`, `final`, `interrupted`, `sequence`
 and `type: "transcript"`. Updates are batched every 200 ms. The backend ignores
 duplicate/outdated snapshots and logs accepted text on INFO. Stop sends a complete
-final snapshot with `close: true` to repair transient synchronization failures.
+final snapshot including emotion events with `close: true` to repair transient synchronization failures.
 If transcript delivery fails, the UI shows it without tearing down working audio.
 
 Session state is in memory, expires one hour after creation and is limited to
-128 sessions / 1,000 transcript items per session. Restart clears it; use a single
+128 sessions / 1,000 transcript and emotion items combined per session. Restart clears it; use a single
 Uvicorn worker. Live captions are grouped per speaker using timestamp gaps; these
 display segments are not guaranteed conversational turns. Forwarded transcripts
 are client-reported, not an independent server-side observation of OpenAI.
 
 ## Docker
 
+For development, run the source through bind mounts and automatic reload:
+
 ```bash
-docker build -t medicus-ploppus .
-docker run --rm --name medicus-ploppus -p 127.0.0.1:8000:8000 -v medicus-data:/app/backend/data --env-file backend/.env medicus-ploppus
+docker compose -f compose.dev.yaml up --build
+```
+
+Open **http://localhost:5173**. React/TypeScript/CSS changes appear through Vite
+hot reload; Python changes restart Uvicorn automatically. Subsequent starts need
+only `docker compose -f compose.dev.yaml up`. Local Node.js/Python installations
+are not needed. Stop an existing container on port 8000 before starting this stack.
+After a backend reload, begin a new voice session because its session state is in memory.
+The dev stack stores consultations in the `medicus-dev-data` volume; the release
+uses a separate `medicus-data` volume. Neither volume is removed by a normal `down`.
+After first updating to the new UI, rebuild the frontend once for its added font
+dependencies: `docker compose -f compose.dev.yaml up --build`.
+
+After changing `backend/.env`, run
+`docker compose -f compose.dev.yaml restart backend` and start a new voice session.
+Dependencies are installed when building the images, not during container startup.
+After changing Python dependencies, rebuild just the backend with
+`docker compose -f compose.dev.yaml up --build backend`. After changing frontend
+dependencies, rebuild the frontend with `docker compose -f compose.dev.yaml up --build frontend`.
+The frontend healthcheck distinguishes a running Vite server from a merely running
+container. For visible build diagnostics use
+`docker compose -f compose.dev.yaml --progress plain build frontend`.
+Stop the dev stack with
+`docker compose -f compose.dev.yaml down`.
+
+For a bundled release without source mounts or hot reload:
+
+```bash
+docker compose -f compose.release.yaml build
+docker compose -f compose.release.yaml up -d --no-build
 ```
 
 The `medicus-data` volume keeps training sessions across container restarts.
 Open **http://localhost:8000** and enter the key under Settings. The multi-stage image
 builds the frontend and serves it with FastAPI on the same port. `.env` files are
 excluded from the image. For hosting, forward `/api` to FastAPI and use HTTPS.
+
+The release uses the local image `medicus-ploppus:0.1.0` and never pulls a newer
+app image automatically. Editing source files has no effect on this container.
+`backend/.env` is read as container environment at creation, not mounted.
+Stop the dev stack first if it uses port 8000.
+
+For an intentional update, build and select a new version:
+
+```bash
+RELEASE_VERSION=0.2.0 docker compose -f compose.release.yaml build
+RELEASE_VERSION=0.2.0 docker compose -f compose.release.yaml up -d --no-build
+```
+
+Keep setting the same `RELEASE_VERSION` for subsequent Compose commands; without
+it the default is `0.1.0`. Stop with `docker compose -f compose.release.yaml down`.
 
 ## Verification
 
@@ -161,6 +289,7 @@ and `nvm use` from the project root; `.nvmrc` selects Node 22.
 
 Manual checks: Start, speech/audio in both directions, overlapping speech,
 transcripts in the UI/backend log, Stop, restart, cookie restoration after refresh
-and cookie deletion. Test both providers separately with suitable model access.
+and cookie deletion. Also check natural emotion changes without requesting a tool,
+backend emotion logs, and Stop during an in-flight decision. Test both providers separately with suitable model access.
 Sources: [OpenAI WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc),
 [GPT Live sessions](https://developers.openai.com/api/docs/guides/live-conversations).
