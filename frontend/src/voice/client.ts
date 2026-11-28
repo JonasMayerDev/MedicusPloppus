@@ -1,18 +1,35 @@
-import { TranscriptNormalizer } from "./normalize.js";
+import { TranscriptNormalizer } from "./normalize";
+import { isRecord, parseProviderEvent, parseSdpAnswer, parseSessionPlan } from "./protocol";
+import type { ProviderEvent, SessionPlan, Timer, Transcript, VoiceStatus } from "./protocol";
 
 // Native WebRTC audio only. Backend traffic is configuration and transcripts.
 export class VoiceClient {
-  constructor(onStatus, onTranscript, onError, audio) {
-    Object.assign(this, { onStatus, onTranscript, onError, audio });
-    this.abort = new AbortController();
-    this.closed = false;
-    this.stopping = false;
-    this.ready = false;
-    this.pending = new Map();
-    this.delivery = Promise.resolve();
-  }
+  private readonly abort = new AbortController();
+  private closed = false;
+  private stopping = false;
+  private ready = false;
+  private readonly pending = new Map<string, Transcript>();
+  private peer: RTCPeerConnection | null = null;
+  private channel: RTCDataChannel | null = null;
+  private microphone: MediaStream | null = null;
+  private plan?: SessionPlan;
+  private normalizer?: TranscriptNormalizer;
+  private disconnectTimer?: Timer;
+  private connectTimer?: Timer;
+  private syncTimer?: Timer;
+  private closeTimer?: Timer;
+  private iceCancel: (() => void) | null = null;
+  private syncError = false;
+  delivery: Promise<void> = Promise.resolve();
 
-  async start(apiKey = "") {
+  constructor(
+    private readonly onStatus: (status: VoiceStatus) => void,
+    private readonly onTranscript: (transcript: Transcript) => void,
+    private readonly onError: (message: string) => void,
+    private readonly audio: HTMLAudioElement,
+  ) {}
+
+  async start(apiKey: string): Promise<void> {
     this.onStatus("connecting");
     try {
       if (!apiKey.trim()) throw new Error("Bitte einen OpenAI API-Key eingeben.");
@@ -47,7 +64,7 @@ export class VoiceClient {
       this.channel = channel;
       channel.onmessage = ({ data }) => {
         if (this.closed) return;
-        try { this.event(JSON.parse(data)); } catch { this.fail("Ungültiges Provider-Ereignis empfangen."); }
+        try { this.event(parseProviderEvent(JSON.parse(String(data)))); } catch { this.fail("Ungültiges Provider-Ereignis empfangen."); }
       };
       channel.onerror = () => this.fail("WebRTC-Datenkanal fehlgeschlagen.");
       channel.onclose = () => { if (!this.closed) this.fail("Die Voice-Verbindung wurde beendet."); };
@@ -61,53 +78,54 @@ export class VoiceClient {
         body: "{}", signal: this.abort.signal, credentials: "omit",
       });
       if (this.closed) return;
-      this.plan = await this.json(response, "Backend-Session konnte nicht erstellt werden");
+      this.plan = parseSessionPlan(await this.json(response, "Backend-Session konnte nicht erstellt werden"));
       this.normalizer = new TranscriptNormalizer(this.plan.provider);
       if (this.closed) { void this.flush(true); return; }
       const sdp = peer.localDescription?.sdp;
       if (!sdp) throw new Error("Kein WebRTC-Angebot vorhanden.");
       const connection = this.plan.connection;
-      let answer;
-      {
-        const headers = { Authorization: `Bearer ${apiKey.trim()}` };
-        let body;
-        if (connection.type === "live_direct") {
-          headers["Content-Type"] = "application/json";
-          body = JSON.stringify({ session: connection.session, transport: { type: "webrtc", sdp } });
-        } else if (connection.type === "realtime_direct") {
-          body = new FormData();
-          body.set("sdp", sdp);
-          body.set("session", JSON.stringify(connection.session));
-        } else throw new Error("Unbekannter Verbindungstyp.");
-        const result = await fetch(connection.url, {
-          method: "POST", headers, body, signal: this.abort.signal, credentials: "omit",
-        });
-        if (!result.ok) throw new Error(`OpenAI HTTP ${result.status}. API-Key und Modellzugriff prüfen.`);
-        answer = connection.type === "live_direct" ? (await result.json()).transport?.sdp : await result.text();
+      const headers: Record<string, string> = { Authorization: `Bearer ${apiKey.trim()}` };
+      let body: BodyInit;
+      if (connection.type === "live_direct") {
+        headers["Content-Type"] = "application/json";
+        body = JSON.stringify({ session: connection.session, transport: { type: "webrtc", sdp } });
+      } else {
+        const form = new FormData();
+        form.set("sdp", sdp);
+        form.set("session", JSON.stringify(connection.session));
+        body = form;
       }
+      const result = await fetch(connection.url, {
+        method: "POST", headers, body, signal: this.abort.signal, credentials: "omit",
+      });
+      if (!result.ok) throw new Error(`OpenAI HTTP ${result.status}. API-Key und Modellzugriff prüfen.`);
+      const answer = connection.type === "live_direct" ? parseSdpAnswer(await result.json()) : await result.text();
       if (this.closed) return;
       if (!answer) throw new Error("OpenAI hat keine WebRTC-Antwort geliefert.");
       await peer.setRemoteDescription({ type: "answer", sdp: answer });
     } catch (error) {
       if (!this.closed) this.fail(error instanceof TypeError
         ? "Verbindungsaufbau fehlgeschlagen. Backend, Netzwerk und OpenAI-CORS prüfen."
-        : error.message ?? "Voice Mode konnte nicht gestartet werden.");
+        : error instanceof Error ? error.message : "Voice Mode konnte nicht gestartet werden.");
     }
   }
 
-  async json(response, message) {
+  private async json(response: Response, message: string): Promise<unknown> {
     if (!response.ok) {
-      let detail;
-      try { detail = (await response.json()).detail; } catch { /* no body */ }
+      let detail: unknown;
+      try {
+        const value: unknown = await response.json();
+        if (isRecord(value)) detail = value.detail;
+      } catch { /* no body */ }
       throw new Error(typeof detail === "string" ? detail : `${message} (HTTP ${response.status}).`);
     }
     return response.json();
   }
 
-  waitForIce(peer) {
+  private waitForIce(peer: RTCPeerConnection): Promise<void> {
     if (peer.iceGatheringState === "complete") return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const finish = (error) => {
+    return new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
         clearTimeout(timer);
         peer.removeEventListener("icegatheringstatechange", check);
         this.iceCancel = null;
@@ -121,7 +139,7 @@ export class VoiceClient {
     });
   }
 
-  event(event) {
+  event(event: ProviderEvent): void {
     if (["session.started", "session.created", "session.updated"].includes(event.type)) {
       clearTimeout(this.connectTimer);
       this.ready = true;
@@ -138,15 +156,15 @@ export class VoiceClient {
     }
   }
 
-  publish(transcript) {
+  private publish(transcript: Transcript): void {
     this.onTranscript(transcript);
     this.pending.set(transcript.item_id, transcript);
-    if (!this.syncTimer && !this.closed) this.syncTimer = setTimeout(() => { this.syncTimer = null; void this.flush(); }, 200);
+    if (!this.syncTimer && !this.closed) this.syncTimer = setTimeout(() => { this.syncTimer = undefined; void this.flush(); }, 200);
   }
 
-  flush(close = false) {
+  flush(close = false): Promise<void> {
     clearTimeout(this.syncTimer);
-    this.syncTimer = null;
+    this.syncTimer = undefined;
     if (!this.plan) return this.delivery;
     // Send a final full snapshot to repair transient failures in earlier batches.
     const events = close ? [...(this.normalizer?.entries.values() ?? [])] : [...this.pending.values()];
@@ -171,12 +189,12 @@ export class VoiceClient {
     return this.delivery;
   }
 
-  fail(message) {
+  private fail(message: string): void {
     if (this.closed) return;
     this.onError(message);
     this.stop();
   }
-  stop() {
+  stop(): void {
     if (this.closed || this.stopping) return;
     this.stopping = true;
     this.releaseAudio();
@@ -186,13 +204,13 @@ export class VoiceClient {
       try { this.channel.send(JSON.stringify({ type: "session.close" })); } catch { this.dispose(); }
     } else this.dispose();
   }
-  releaseAudio() {
+  private releaseAudio(): void {
     this.microphone?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
     this.microphone = null;
     this.audio.pause();
     this.audio.srcObject = null;
   }
-  dispose() {
+  dispose(): void {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.connectTimer);

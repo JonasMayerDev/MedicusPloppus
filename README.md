@@ -64,9 +64,9 @@ Live has native input/output captions. Realtime uses its configured input
 transcription model for captions alongside the native audio conversation.
 
 Provider-specific session configuration is in `backend/voice/providers/`;
-native event normalization is in `frontend/src/voice/normalize.js`.
-Frontend captions and application state use TypeScript types, while the small
-browser transport modules are plain ES modules reusable in dependency-free tests.
+native event normalization is in `frontend/src/voice/normalize.ts`.
+The frontend uses React + TypeScript. Transport, cookie handling, event
+normalization and tests are TypeScript too, with strict type checking.
 
 ## Backend conversation access
 
@@ -106,24 +106,21 @@ excluded from the image. For hosting, forward `/api` to FastAPI and use HTTPS.
 python3 -m unittest discover -s backend/tests -v
 cd frontend
 npm test
+npm run typecheck
 npm run build
 ```
 
 Tests cover config ownership, isolated session state, duplicate updates, final
 snapshot repair, native media tracks, direct requests, both providers, microphone
 cleanup, independent transcript synchronization and cookie persistence.
-The browser tests also run without Node using `gjs -m frontend/tests/client.test.mjs`.
-Executed here: 14 backend unit tests and 12 simulated browser checks passed.
-The React build, FastAPI HTTP integration and a real voice session could not be
-run in this environment because Node.js and installed backend dependencies are
-unavailable. The working standalone browser test is retained for comparison.
+The TypeScript browser tests run through `tsx` and Node's test runner. Tests have
+their own TypeScript configuration in `frontend/tests`; the normal build checks
+and bundles only the application. Install dependencies with
+`npm install` after updating this checkout. With nvm available, run `nvm install`
+and `nvm use` from the project root; `.nvmrc` selects Node 22.
 
 Manual checks: Start, speech/audio in both directions, overlapping speech,
 transcripts in the UI/backend log, Stop, restart, cookie restoration after refresh
 and cookie deletion. Test both providers separately with suitable model access.
-
-The standalone diagnostic page remains available at `/direct-live.html` with
-the original Try-it-out config. It does not use backend patient/session state.
-
 Sources: [OpenAI WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc),
 [GPT Live sessions](https://developers.openai.com/api/docs/guides/live-conversations).

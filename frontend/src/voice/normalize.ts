@@ -1,26 +1,30 @@
 // Native provider events become complete, versioned transcript snapshots.
+import type { Provider, ProviderEvent, Role, Transcript } from "./protocol";
+
+type Update = { delta?: string; text?: string; final?: boolean; interrupted?: boolean };
+
 export class TranscriptNormalizer {
-  constructor(provider) {
-    this.provider = provider;
-    this.entries = new Map();
-    this.live = new Map();
-    this.sequence = 0;
-    this.number = 0;
-  }
-  update(id, role, { delta = "", text, final = false, interrupted = false } = {}) {
+  readonly entries = new Map<string, Transcript>();
+  private readonly live = new Map<Role, { id: string; end: number }>();
+  private sequence = 0;
+  private number = 0;
+  constructor(private readonly provider: Provider) {}
+
+  private update(id: string, role: Role, { delta = "", text, final = false, interrupted = false }: Update = {}): Transcript {
     const old = this.entries.get(id);
-    const entry = { type: "transcript", item_id: id, role,
+    const entry: Transcript = { type: "transcript", item_id: id, role,
       text: text ?? ((old?.text ?? "") + delta), final,
       interrupted: interrupted || (old?.interrupted ?? false), sequence: ++this.sequence };
     this.entries.set(id, entry);
     return entry;
   }
-  event(event) {
+  event(event: ProviderEvent): Transcript[] {
     const type = event.type;
     if (this.provider === "gpt_live") {
       if (!["session.input_transcript.delta", "session.output_transcript.delta"].includes(type)) return [];
+      if (typeof event.delta !== "string" || typeof event.start_ms !== "number" || typeof event.end_ms !== "number") return [];
       const role = type === "session.input_transcript.delta" ? "user" : "assistant";
-      const result = [];
+      const result: Transcript[] = [];
       let part = this.live.get(role);
       if (!part || event.start_ms - part.end >= 1000) {
         if (part) result.push(this.update(part.id, role, { final: true }));
@@ -31,6 +35,7 @@ export class TranscriptNormalizer {
       result.push(this.update(part.id, role, { delta: event.delta }));
       return result;
     }
+    if (!event.item_id) return [];
     if (type === "input_audio_buffer.speech_started") return [this.update(event.item_id, "user")];
     if (type.startsWith("conversation.item.input_audio_transcription.")) {
       if (type.endsWith(".failed")) return [];
@@ -44,8 +49,8 @@ export class TranscriptNormalizer {
     }
     return [];
   }
-  finish() {
-    const updates = [];
+  finish(): Transcript[] {
+    const updates: Transcript[] = [];
     for (const entry of this.entries.values()) {
       if (!entry.final) updates.push(this.update(entry.item_id, entry.role, { final: true }));
     }

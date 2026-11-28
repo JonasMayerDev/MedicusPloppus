@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { VoiceClient } from "./voice/client.js";
-import { readApiKey, saveApiKey } from "./voice/key-cookie.js";
+import { VoiceClient } from "./voice/client";
+import { readApiKey, saveApiKey } from "./voice/key-cookie";
 import type { Transcript, VoiceStatus } from "./voice/protocol";
 
 const labels: Record<VoiceStatus, string> = {
