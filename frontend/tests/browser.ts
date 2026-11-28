@@ -135,6 +135,14 @@ export function browser(options: {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     requests.push({ url, options: init });
     if (url === "/api/voice/sessions") return Response.json(plan(options.provider ?? "gpt_live"));
+    if (url.endsWith("/diagnostics/permission")) {
+      const body = JSON.parse(String(init.body)) as { action_id: string; granted: boolean; call_id: string };
+      return Response.json({ permissions: { [body.action_id]: body.granted }, event: {
+        type: "diagnostic", id: body.call_id, key: `diagnostic:${body.call_id}`, created_at: 1,
+        action_id: body.action_id, label: body.action_id, kind: "body", images: [],
+        status: body.granted ? "approved" : "revoked", granted: body.granted, message: "Patient consent recorded",
+      } });
+    }
     if (url.startsWith("/api/")) return Response.json({ status: "ok" });
     if (url.endsWith("/decisions")) return Response.json({ answers: [{ type: "choice", name: "patient_emotion", choice: "sad" }] });
     if (url.endsWith("/realtime/calls")) return new Response("answer", { status: 201 });

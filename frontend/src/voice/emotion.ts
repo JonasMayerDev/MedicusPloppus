@@ -18,6 +18,7 @@ export class EmotionMonitor {
     private readonly transcripts: () => Transcript[],
     private readonly onChange: (event: EmotionDecisionEvent) => void,
     private readonly onError: (message: string) => void,
+    private readonly simulationEvents: () => string[] = () => [],
   ) { this.emotion = config.initial_emotion; }
 
   start(): void {
@@ -45,8 +46,9 @@ export class EmotionMonitor {
         return [{ speaker: entry.role === "assistant" ? "patient" : "student", text,
           partial: !entry.final, interrupted: entry.interrupted }];
       }).reverse();
-    if (!conversation.length) return;
-    const snapshot = JSON.stringify(conversation);
+    const simulation_events = [...(this.config.simulation_context ?? []), ...this.simulationEvents()].slice(-20);
+    if (!conversation.length && !simulation_events.length) return;
+    const snapshot = JSON.stringify({ conversation, simulation_events });
     if (snapshot === this.lastInput) return;
     const controller = new AbortController();
     this.request = controller;
@@ -56,7 +58,7 @@ export class EmotionMonitor {
         method: "POST", credentials: "omit", signal: controller.signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({ model: this.config.model,
-          input: JSON.stringify({ patient: this.config.patient_text, previous_emotion: this.emotion, conversation }),
+          input: JSON.stringify({ patient: this.config.patient_text, previous_emotion: this.emotion, conversation, simulation_events }),
           questions: [this.config.question] }),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

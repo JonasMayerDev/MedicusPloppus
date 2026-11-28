@@ -1,8 +1,10 @@
 // Typed access to the FastAPI consultation endpoints (backend/main.py).
 import type { Emotion, EmotionDecisionEvent } from "./voice/protocol";
+import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "./diagnostics";
 export type ConsultationStatus = "in_conversation" | "diagnosis_pending" | "evaluation";
 
-export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number };
+export type PatientAppearance = { body: string | null; face: string | null; emotions: Partial<Record<Emotion, string | null>> };
+export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number; appearance?: PatientAppearance };
 
 export type TranscriptEntry = {
   key: string;
@@ -10,6 +12,7 @@ export type TranscriptEntry = {
   text: string;
   final: boolean;
   interrupted: boolean;
+  created_at?: number;
 };
 
 export type ConsultationSummary = {
@@ -26,9 +29,12 @@ export type ConsultationSummary = {
 };
 
 export type Consultation = ConsultationSummary & {
+  appearance?: PatientAppearance;
   transcript: TranscriptEntry[];
   emotion?: Emotion | null;
   emotion_events?: (EmotionDecisionEvent & { key: string })[];
+  diagnostic_permissions?: Record<string, boolean>;
+  diagnostic_events?: DiagnosticEvent[];
   diagnosis: string;
   next_steps: string;
 };
@@ -50,6 +56,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export const api = {
+  diagnostics: () => request<DiagnosticAction[]>("/api/diagnostics"),
+  diagnosticPermission: (sessionId: string, body: { call_id: string; action_id: string; granted: boolean }, signal?: AbortSignal) =>
+    request<DiagnosticUpdate>(`/api/voice/sessions/${sessionId}/diagnostics/permission`, { ...json("POST", body), signal }),
+  performDiagnostic: (id: string, action_id: string, request_id: string) =>
+    request<DiagnosticUpdate>(`/api/consultations/${id}/diagnostics/perform`, json("POST", { action_id, request_id })),
   personas: () => request<Persona[]>("/api/personas"),
   list: () => request<ConsultationSummary[]>("/api/consultations"),
   get: (id: string) => request<Consultation>(`/api/consultations/${id}`),

@@ -3,6 +3,7 @@
 import os
 
 from backend.voice.patient import PATIENT_PROMPT
+from backend.diagnostics import CONSENT_INSTRUCTIONS, consent_tool
 
 
 class OpenAIProvider:
@@ -12,7 +13,9 @@ class OpenAIProvider:
         return {
             "type": "realtime",
             "model": os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
-            "instructions": instructions or os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT),
+            "instructions": (instructions or os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT)) + "\n" + CONSENT_INSTRUCTIONS,
+            "tools": [consent_tool(strict=False)],
+            "tool_choice": "auto",
             "output_modalities": ["audio"],
             "audio": {
                 "input": {

@@ -61,7 +61,7 @@ export default function NewSession() {
           const label = difficultyLabel(p.difficulty);
           return (
             <button key={p.id} type="button" className="persona-card" disabled={busy} onClick={() => void choose(p)}>
-              <span className="persona-portrait"><FaceFigure /></span>
+              <span className="persona-portrait"><FaceFigure appearance={p.appearance} /></span>
               <span className="persona-body">
                 <span className="persona-name">{p.name}<span className="persona-age">{p.age} y</span></span>
                 <span className="persona-summary">{p.summary}</span>

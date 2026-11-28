@@ -190,9 +190,9 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(decision["interval_ms"], 2000)
         self.assertEqual([choice["value"] for choice in decision["question"]["choices"]], list(EMOTIONS))
         live = GPTLiveProvider().configuration()
-        self.assertEqual(live["delegation"]["responses"]["tools"], [])
-        self.assertEqual(live["client"]["data_channel"]["allowed_client_events"], ["session.close"])
-        self.assertNotIn("tools", OpenAIProvider().configuration())
+        self.assertEqual([tool["name"] for tool in live["delegation"]["responses"]["tools"]], ["set_diagnostic_permission"])
+        self.assertIn("session.close", live["client"]["data_channel"]["allowed_client_events"])
+        self.assertNotIn("set_patient_emotion", str(OpenAIProvider().configuration()))
 
     def test_emotion_model_is_configurable_without_a_backend_key(self):
         with patch.dict(os.environ, {"OPENAI_EMOTION_MODEL": "custom-decision-model"}, clear=True):

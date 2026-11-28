@@ -3,6 +3,9 @@ import { api } from "../api";
 import type { Consultation, TranscriptEntry } from "../api";
 import { BodyFigure, FaceFigure } from "../components/PatientFigure";
 import StatusBadge from "../components/StatusBadge";
+import DiagnosticCard from "../components/DiagnosticCard";
+import DiagnosticGallery from "../components/DiagnosticGallery";
+import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "../diagnostics";
 import { formatDuration } from "../format";
 import { navigate, paths } from "../router";
 import { VoiceClient } from "../voice/client";
@@ -18,12 +21,18 @@ const voiceLabel: Record<VoiceStatus, string> = {
 };
 
 type Props = { consultation: Consultation; onChanged: () => void; onOpenSettings: () => void };
-type ChatEntry = TranscriptEntry | { key: string; emotion: Emotion };
+type ChatEntry = TranscriptEntry | DiagnosticEvent | { key: string; emotion: Emotion; created_at: number };
 
 export default function ChatView({ consultation, onChanged, onOpenSettings }: Props) {
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [live, setLive] = useState<ChatEntry[]>([]);
   const [emotion, setEmotion] = useState<Emotion | null>(consultation.emotion ?? null);
+  const [permissions, setPermissions] = useState(consultation.diagnostic_permissions ?? {});
+  const [diagnosticEvents, setDiagnosticEvents] = useState(consultation.diagnostic_events ?? []);
+  const [diagnosticActions, setDiagnosticActions] = useState<DiagnosticAction[]>([]);
+  const [finding, setFinding] = useState<DiagnosticEvent | null>(null);
+  const [showReferrals, setShowReferrals] = useState(false);
+  const [performing, setPerforming] = useState(false);
   const [error, setError] = useState("");
   const [missingKey, setMissingKey] = useState(false);
   const [view, setView] = useState<"face" | "body">("face");
@@ -39,7 +48,8 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
 
   const connected = status === "listening" || status === "speaking";
   const running = status !== "idle";
-  const entries = [...consultation.transcript, ...live];
+  const entries: ChatEntry[] = [...consultation.transcript, ...live, ...diagnosticEvents]
+    .sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
   const last = live.filter((entry): entry is TranscriptEntry => "role" in entry).at(-1);
   const patientTalking = connected && last?.role === "assistant" && !last.final;
   const firstName = consultation.persona_name.split(" ")[0];
@@ -54,6 +64,34 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   }, [connected]);
 
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [entries.length, last?.text]);
+
+  useEffect(() => {
+    let active = true;
+    api.diagnostics().then((actions) => { if (active) setDiagnosticActions(actions); })
+      .catch(() => { if (active) setError("Diagnostic actions could not be loaded."); });
+    return () => { active = false; };
+  }, []);
+
+  function recordDiagnostic(update: DiagnosticUpdate) {
+    setPermissions(update.permissions);
+    setDiagnosticEvents((previous) => previous.some((event) => event.id === update.event.id) ? previous : [...previous, update.event]);
+    client.current?.observeDiagnostic(update.event);
+  }
+
+  async function examine(actionId: string) {
+    if (performing || leaving) return;
+    const action = diagnosticActions.find((action) => action.id === actionId);
+    if (!action) return;
+    if (action.kind === "body" && !connected) { setError("Start the conversation before examining the patient."); return; }
+    setPerforming(true);
+    setError("");
+    try {
+      const update = await api.performDiagnostic(consultation.id, actionId, crypto.randomUUID());
+      recordDiagnostic(update);
+      if (update.event.status === "completed" || update.event.status === "irrelevant") setFinding(update.event);
+    } catch (e) { setError(e instanceof Error ? e.message : "The examination failed."); }
+    finally { setPerforming(false); }
+  }
 
   // Leaving the page any other way (back button, closing the tab) still ends the call cleanly.
   useEffect(() => {
@@ -84,16 +122,16 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }, (transcript) => {
       if (client.current !== voice) return;
       const entry: TranscriptEntry = { key: `${index}:${transcript.item_id}`, role: transcript.role,
-        text: transcript.text, final: transcript.final, interrupted: transcript.interrupted };
+        text: transcript.text, final: transcript.final, interrupted: transcript.interrupted, created_at: Date.now() / 1000 };
       setLive((previous) => {
         const at = previous.findIndex((e) => e.key === entry.key);
-        return at < 0 ? [...previous, entry] : previous.map((e, i) => (i === at ? entry : e));
+        return at < 0 ? [...previous, entry] : previous.map((e, i) => (i === at ? { ...entry, created_at: e.created_at } : e));
       });
     }, (message) => { if (client.current === voice) setError(message); }, audio.current, (event) => {
       if (client.current !== voice) return;
       setEmotion(event.emotion);
-      setLive((previous) => [...previous, { key: `${index}:emotion:${event.decision_id}`, emotion: event.emotion }]);
-    });
+      setLive((previous) => [...previous, { key: `${index}:emotion:${event.decision_id}`, emotion: event.emotion, created_at: Date.now() / 1000 }]);
+    }, (update) => { if (client.current === voice) recordDiagnostic(update); });
     client.current = voice;
     void voice.start(key, consultation.id);
   }
@@ -130,8 +168,10 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }
   }
 
-  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} /> : <BodyFigure />;
-  const mini = view === "face" ? <BodyFigure /> : <FaceFigure talking={patientTalking} emotion={emotion} />;
+  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} />
+    : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving} appearance={consultation.appearance} />;
+  const mini = view === "face" ? <BodyFigure appearance={consultation.appearance} />
+    : <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} />;
 
   return (
     <div className="consult">
@@ -144,11 +184,13 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         <div className={`emotion-badge emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
           {emotion ? <><span aria-hidden="true">{EMOTION_ICONS[emotion]}</span> {emotion}</> : "Assessing emotion …"}
         </div>
+        {view === "body" && <p className="body-hint">Click a body area to examine it. Ask permission first.</p>}
         <button type="button" className="stage-mini" onClick={() => setView(view === "face" ? "body" : "face")}
           aria-label={view === "face" ? "Show full body view" : "Show face view"}>
           {mini}
           <span className="stage-mini-label">{view === "face" ? "Body" : "Face"}</span>
         </button>
+        {finding && <DiagnosticGallery key={finding.id} event={finding} onClose={() => setFinding(null)} />}
       </section>
 
       <section className="chat" aria-label="Conversation">
@@ -168,7 +210,9 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
               <p className="muted">Speak English. You can interrupt the patient at any time.</p>
             </div>
           )}
-          {entries.map((entry) => "emotion" in entry ? (
+          {entries.map((entry) => "type" in entry && entry.type === "diagnostic" ? (
+            <DiagnosticCard key={entry.key} event={entry} onOpen={setFinding} />
+          ) : "emotion" in entry ? (
             <p key={entry.key} className="emotion-notice">Emotion updated: {entry.emotion}</p>
           ) : (
             <article key={entry.key} className={`bubble ${entry.role === "user" ? "doctor" : "patient"}`}>
@@ -188,6 +232,18 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         )}
 
         <footer className="chat-foot">
+          <div className="diagnostic-controls">
+            <button type="button" className="button ghost" aria-expanded={showReferrals} onClick={() => setShowReferrals((value) => !value)}>
+              Überweisung durchführen ▾
+            </button>
+            {showReferrals && <div className="referral-list">
+              {diagnosticActions.filter((action) => action.kind === "referral").map((action) =>
+                <button key={action.id} type="button" className="button ghost"
+                  disabled={!permissions[action.id] || performing || leaving}
+                  title={permissions[action.id] ? `Perform ${action.label}` : "Ask the patient for permission first"}
+                  onClick={() => void examine(action.id)}>{permissions[action.id] ? "✓ " : "🔒 "}{action.label}</button>)}
+            </div>}
+          </div>
           <div className="voice-row">
             <button type="button" className={`mic ${connected ? "on" : ""}`} disabled={leaving || status === "stopping"}
               onClick={() => (running ? client.current?.stop() : start())}
@@ -213,8 +269,8 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
             </div>
           ) : (
             <div className="actions">
-              <button type="button" className="button ghost" disabled={leaving} onClick={() => void continueLater()}>Continue later</button>
-              <button type="button" className="button primary" disabled={leaving} onClick={() => setConfirmFinish(true)}>Finish session</button>
+              <button type="button" className="button ghost" disabled={leaving || performing} onClick={() => void continueLater()}>Continue later</button>
+              <button type="button" className="button primary" disabled={leaving || performing} onClick={() => setConfirmFinish(true)}>Finish session</button>
             </div>
           )}
         </footer>

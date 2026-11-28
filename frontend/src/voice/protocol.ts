@@ -22,7 +22,14 @@ export type EmotionDecisionEvent = {
   sequence: number;
 };
 export type SessionEvent = Transcript | EmotionDecisionEvent;
-export type ProviderCommand = { type: "session.close" };
+export type FunctionCall = { type: "function_call"; call_id: string; name: string; arguments: string };
+export type FunctionTool = { type: "function"; name: string; description: string; parameters: Record<string, unknown>; strict?: boolean };
+export type ProviderCommand =
+  | { type: "session.close" | "response.create" }
+  | { type: "session.instructions.append"; event_id: string; delegation_id: null; content: string }
+  | { type: "response.item.create" | "conversation.item.create"; item:
+      { type: "function_call_output"; call_id: string; output: string }
+      | { type: "message"; role: "system"; content: { type: "input_text"; text: string }[] } };
 
 export type EventSelector = { type: string; response_event?: string };
 export type LiveSessionConfig = {
@@ -32,7 +39,7 @@ export type LiveSessionConfig = {
   audio?: { output?: { voice?: string } };
   delegation?: {
     type: "responses";
-    responses: { model: string; instructions?: string; max_output_tokens?: number; tools?: [] };
+    responses: { model: string; instructions?: string; max_output_tokens?: number; tools?: FunctionTool[]; tool_choice?: "auto" };
   };
   client?: {
     data_channel?: {
@@ -47,6 +54,8 @@ export type RealtimeSessionConfig = {
   model: string;
   instructions: string;
   output_modalities: ["audio"];
+  tools?: FunctionTool[];
+  tool_choice?: "auto";
   audio: {
     input: {
       transcription: { model: string };
@@ -64,6 +73,7 @@ export type EmotionDecisionConfig = {
   interval_ms: number;
   patient_text: string;
   initial_emotion: Emotion | null;
+  simulation_context?: string[];
   question: { type: "choice"; name: "patient_emotion"; instructions: string; choices: { value: Emotion; description: string }[] };
 };
 
@@ -81,6 +91,7 @@ export type ResponseEvent = {
   type: string;
   response_id?: string;
   response?: { id?: string; status?: string };
+  item?: FunctionCall;
 };
 export type ProviderEvent = ResponseEvent & {
   item_id?: string;
@@ -111,6 +122,7 @@ export function parseProviderEvent(value: unknown): ProviderEvent {
 }
 
 function parseResponseEvent(value: Record<string, unknown>): ResponseEvent {
+  const item = value.item;
   return {
     type: String(value.type),
     response_id: typeof value.response_id === "string" ? value.response_id : undefined,
@@ -118,6 +130,10 @@ function parseResponseEvent(value: Record<string, unknown>): ResponseEvent {
       id: typeof value.response.id === "string" ? value.response.id : undefined,
       status: typeof value.response.status === "string" ? value.response.status : undefined,
     } : undefined,
+    item: isRecord(item) && item.type === "function_call" && typeof item.call_id === "string"
+      && typeof item.name === "string" && typeof item.arguments === "string" ? {
+        type: "function_call", call_id: item.call_id, name: item.name, arguments: item.arguments,
+      } : undefined,
   };
 }
 
@@ -128,6 +144,8 @@ export function parseSessionPlan(value: unknown): SessionPlan {
   const decision = value.emotion_decision;
   if (!isRecord(decision) || typeof decision.model !== "string" || !decision.model
       || typeof decision.patient_text !== "string"
+      || (decision.simulation_context !== undefined && (!Array.isArray(decision.simulation_context)
+        || !decision.simulation_context.every((entry: unknown) => typeof entry === "string")))
       || !(decision.initial_emotion === null || EMOTIONS.some((emotion) => emotion === decision.initial_emotion))
       || typeof decision.interval_ms !== "number" || !Number.isFinite(decision.interval_ms) || decision.interval_ms < 2000
       || !isRecord(decision.question) || decision.question.type !== "choice" || decision.question.name !== "patient_emotion"

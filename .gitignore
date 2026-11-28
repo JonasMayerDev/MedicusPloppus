@@ -7,3 +7,9 @@ dist/
 .local-tools/
 quellen/
 backend/data/
+
+# Patient images stay local; keep the folder structure and documentation.
+/backend/patient_assets/**
+!/backend/patient_assets/**/
+!/backend/patient_assets/**/.gitkeep
+!/backend/patient_assets/**/README.md

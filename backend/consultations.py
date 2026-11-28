@@ -7,13 +7,19 @@ through three states:
 """
 
 import json
+import logging
+from hashlib import sha256
 import os
 import re
 import time
 from pathlib import Path
 from uuid import uuid4
+from urllib.parse import quote
 
 from backend.voice.emotion import EMOTIONS
+from backend.diagnostics import ACTIONS, IRRELEVANT, image_files
+
+logger = logging.getLogger(__name__)
 
 IN_CONVERSATION = "in_conversation"
 DIAGNOSIS_PENDING = "diagnosis_pending"
@@ -70,6 +76,7 @@ class ConsultationStore:
             "status": IN_CONVERSATION, "created_at": now, "updated_at": now,
             "elapsed_seconds": 0, "transcript": [],
             "emotion": None, "emotion_events": [],
+            "diagnostic_permissions": {}, "diagnostic_events": [],
             "diagnosis": "", "next_steps": "", "submitted_at": None,
         })
 
@@ -113,7 +120,8 @@ class ConsultationStore:
         index = {entry["key"]: position for position, entry in enumerate(transcript)}
         for entry in entries:
             key = f"{voice_session_id}:{entry['item_id']}"
-            value = {"key": key, "role": entry["role"], "text": entry["text"],
+            created_at = transcript[index[key]].get("created_at", time.time()) if key in index else time.time()
+            value = {"key": key, "role": entry["role"], "text": entry["text"], "created_at": created_at,
                      "final": entry["final"], "interrupted": entry["interrupted"]}
             if key in index:
                 transcript[index[key]] = value
@@ -131,6 +139,51 @@ class ConsultationStore:
             known.add(key)
             consultation["emotion"] = event["emotion"]
         return self._write(consultation)
+
+    def diagnostic_action(self, id, action_id, request_id, *, granted=None):
+        consultation = self.get(id)
+        self.require(consultation, IN_CONVERSATION, "perform diagnostics in")
+        if action_id not in ACTIONS:
+            raise ConsultationError("Unknown diagnostic action")
+        if not isinstance(request_id, str) or not 0 < len(request_id) <= 200:
+            raise ConsultationError("Invalid diagnostic request ID")
+        if granted is not None and type(granted) is not bool:
+            raise ConsultationError("Invalid patient consent")
+        action = ACTIONS[action_id]
+        permissions = consultation.setdefault("diagnostic_permissions", {})
+        events = consultation.setdefault("diagnostic_events", [])
+        event_id = sha256(f"{'consent' if granted is not None else 'perform'}:{request_id}".encode()).hexdigest()
+        previous = next((event for event in events if event["id"] == event_id), None)
+        if previous:
+            if previous["action_id"] != action_id or previous.get("granted") != granted:
+                raise ConsultationError("Diagnostic request cannot change its result")
+            return {"event": previous, "permissions": permissions}
+        if len(events) >= _TRANSCRIPT_LIMIT:
+            raise ConsultationError("Too many diagnostic events")
+        event = {"type": "diagnostic", "id": event_id, "key": f"diagnostic:{event_id}",
+                 "created_at": time.time(), "action_id": action_id, "label": action["label"],
+                 "kind": action["kind"], "images": []}
+        if granted is not None:
+            permissions[action_id] = granted
+            event.update(status="approved" if granted else "revoked", granted=granted,
+                         message=f"Patient {'approved' if granted else 'declined or withdrew consent for'}: {action['label']}.")
+        elif not permissions.get(action_id, False):
+            if action["kind"] == "referral":
+                raise ConsultationError("Patient permission is required for this referral")
+            message = f"The doctor attempted to {action['label'].lower()} without asking for your permission first."
+            event.update(status="denied", message=message + " The patient is uncomfortable with this.",
+                         steering=message + " You do not like this. React now naturally as this patient, "
+                         "express your discomfort or objection, and ask them to obtain consent first. "
+                         "Do not grant permission automatically. This incident does not imply consent.")
+        else:
+            files = image_files(consultation["persona_id"], action_id)
+            images = [{"name": p.name, "url": f"/api/consultations/{id}/diagnostics/{event_id}/images/{quote(p.name, safe='')}"} for p in files]
+            event.update(status="completed" if images else "irrelevant", images=images,
+                         message=f"Performed: {action['label']}." if images else IRRELEVANT)
+        events.append(event)
+        self._write(consultation)
+        logger.info("consultation=%s diagnostic=%s status=%s event=%s", id, action_id, event["status"], event_id)
+        return {"event": event, "permissions": permissions}
 
 
 def summary(consultation):

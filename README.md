@@ -124,6 +124,57 @@ resumed, the patient prompt includes the conversation so far. Personas live in
 | `POST /api/consultations/{id}/finish` | Conversation → diagnosis pending |
 | `POST /api/consultations/{id}/submit` | `{diagnosis, next_steps}` → evaluation (read-only) |
 
+## Diagnostic examinations and patient consent
+
+Patient body/face portraits live separately from findings:
+`backend/patient_assets/{persona_id}/appearance/body/` for the full body,
+`appearance/face/default/` for the standard close-up, and `appearance/face/{emotion}/`
+for `sad`, `angry`, `happy`, `dead`. Put one transparent PNG/WebP in each desired
+folder. A missing emotion image falls back to the standard face; if no image is
+available, the SVG drawing remains visible. See the
+[patient image guide](backend/patient_assets/README.md) for sizing and placement.
+
+Ask the patient for permission before examining a body area or making a referral.
+The patient uses `set_diagnostic_permission(action_id, granted)` to approve,
+decline or withdraw permission for that specific action. It may ask for an
+explanation or need convincing, depending on its personality. GPT Live delegates
+permission decisions to its Responses model; Realtime calls the tool directly.
+Approval does not automatically perform the action.
+
+Switch the avatar to **Body** and click an area. Without consent, the examination
+is blocked and logged in chat; `session.instructions.append` steers Live to react
+to the attempted examination. Realtime receives the same context as a system
+conversation item. This incident also enters the independent emotion assessment,
+even if no new speech has been transcribed. **Überweisung durchführen** opens
+X-ray, ultrasound, MRI and blood test actions; each stays disabled until approved.
+The backend checks permission again before returning any finding.
+
+Put zero or more images in each patient's action directory. For example:
+
+```text
+backend/patient_assets/alex_morgan/body/left_hand/01_front.jpg
+backend/patient_assets/alex_morgan/body/left_hand/02_back.jpg
+backend/patient_assets/alex_morgan/diagnostics/xray/01_chest.png
+```
+
+See [the asset folder guide](backend/patient_assets/README.md) for all action IDs
+and formats. Empty folders return “dieses Diagnose tool wird nicht benötigt und
+hat nichts mit der Erkrankung zu tun”. No example medical findings are invented.
+Popups over the patient panel cycle through all views using buttons or arrow
+keys; Escape closes them. The chat includes a thumbnail and a button to reopen
+the finding. Permissions, attempts and image references persist with the
+consultation, including in the later diagnosis/evaluation conversation record.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/diagnostics` | Body/referral action catalogue |
+| `POST /api/voice/sessions/{id}/diagnostics/permission` | Model tool result `{call_id, action_id, granted}` |
+| `POST /api/consultations/{id}/diagnostics/perform` | Execute `{request_id, action_id}` after the backend consent check |
+| `GET /api/consultations/{id}/diagnostics/{event_id}/images/{filename}` | Retrieve a recorded finding |
+
+Start a new voice connection after updating the tool configuration. In dev, no
+image rebuild is needed; the release includes the patient asset folders at build.
+
 ## Backend conversation access
 
 | Endpoint | Purpose |
