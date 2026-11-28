@@ -1,27 +1,26 @@
-# Medicus Ploppus — Voice-Prototyp
+# Medicus Ploppus — virtual patient
 
-React/TypeScript/Vite ↔ FastAPI-WebSocket-Proxy ↔ OpenAI Realtime **GA**.
-PCM16 LE, mono, 24 kHz in beide Richtungen; serverseitiges VAD. Der englische
-Testpatient Alex wartet auf die erste Frage. API-Key und Patientenprompt bleiben
-im Backend. Keine Datenbank, Authentifizierung oder Agenten-Frameworks.
+React + TypeScript/Vite frontend, Python/FastAPI backend. **Audio connects directly
+from the browser to OpenAI over WebRTC.** The backend chooses the patient, model
+and voice and stores/logs transcripts forwarded by the browser. No audio proxy,
+PCM conversion, database, authentication or agent framework.
 
-## Start
+## Run
 
-Voraussetzungen: Python ≥ 3.11 (inklusive `venv`), Node.js ≥ 22, OpenAI-API-Key
-mit Zugriff auf ein Realtime-Modell und Mikrofonzugriff über localhost/HTTPS.
+Requires Python ≥ 3.11 with `venv`, Node.js ≥ 22, and an OpenAI key with access to
+the configured models. Use localhost or HTTPS for microphone access.
 
-Im Projektverzeichnis:
+From the project root:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r backend/requirements.txt
 cp backend/.env.example backend/.env
-# In backend/.env OPENAI_API_KEY eintragen
 uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Zweites Terminal:
+In a second terminal:
 
 ```bash
 cd frontend
@@ -29,67 +28,79 @@ npm install
 npm run dev
 ```
 
-Öffne **http://localhost:5173**, starte Voice Mode, erlaube das Mikrofon und
-stelle eine Frage auf Englisch. Zum Unterbrechen einfach während Alex' Antwort
-sprechen. Stop beendet die Sitzung; das Transkript bleibt bis zum nächsten Start
-sichtbar. Kopfhörer vermeiden, dass Alex' Stimme erneut vom Mikrofon erfasst wird.
+Open **http://localhost:5173**, enter your API key and start Voice Mode. Speak to
+Alex in English; speak during an answer to test interruptions. Native WebRTC
+handles audio playback. Stop releases the microphone immediately, ends the
+connection, and syncs a final transcript snapshot. The transcript remains visible.
 
-`backend/.env` konfiguriert `OPENAI_REALTIME_MODEL` (Standard:
-`gpt-realtime-2.1`, alternativ z. B. `gpt-realtime` je nach Account-Zugriff),
-`OPENAI_VOICE`, `OPENAI_TRANSCRIPTION_MODEL` und optional `PATIENT_SYSTEM_PROMPT`.
-Vite leitet `/ws` an Port 8000 weiter. Für einen gehosteten Frontend-Build muss
-der Webserver denselben WebSocket-Pfad an FastAPI weiterleiten und HTTPS nutzen.
+The API key is saved in a JavaScript-readable cookie for **30 days**. The UI has a
+delete button. The cookie uses `SameSite=Strict`, and `Secure` on HTTPS. Backend API
+fetches use `credentials: "omit"`; the key is used only to authenticate the direct
+OpenAI request. As with any same-origin cookie, normal page requests can include
+it in their Cookie header; the backend does not read or use it. No backend API key
+or ephemeral credentials are needed.
+
+## Backend configuration
+
+Edit `backend/.env` and restart the backend/container:
+
+```dotenv
+VOICE_PROVIDER=gpt_live
+OPENAI_LIVE_MODEL=gpt-live-1.1
+OPENAI_LIVE_VOICE=stone
+OPENAI_LIVE_BACKEND_MODEL=gpt-6-luna
+```
+
+`PATIENT_SYSTEM_PROMPT` sets the patient history/personality for both providers.
+Defaults live in `backend/voice/patient.py`. Live uses the same patient facts for
+its voice prompt and Responses reasoning backend. Optional
+`OPENAI_LIVE_INSTRUCTIONS` / `OPENAI_LIVE_BACKEND_INSTRUCTIONS` override those
+separately. Config is chosen on the backend, then supplied to the browser to
+establish the direct session; it is not hidden from the browser.
+
+`VOICE_PROVIDER=openai_realtime` selects the existing GA Realtime adapter with
+`OPENAI_REALTIME_MODEL`, `OPENAI_VOICE` and `OPENAI_TRANSCRIPTION_MODEL`.
+Live has native input/output captions. Realtime uses its configured input
+transcription model for captions alongside the native audio conversation.
+
+Provider-specific session configuration is in `backend/voice/providers/`;
+native event normalization is in `frontend/src/voice/normalize.js`.
+Frontend captions and application state use TypeScript types, while the small
+browser transport modules are plain ES modules reusable in dependency-free tests.
+
+## Backend conversation access
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/voice/sessions` with `{}` | Returns session ID, provider, connection URL and backend-selected config |
+| `POST /api/voice/sessions/{id}/events` | Receives transcript snapshots in `{events: [...], close: false}` |
+| `GET /api/voice/sessions/{id}` | Returns accumulated user/assistant transcripts and closed status |
+| `GET /health` | Healthcheck |
+
+Snapshots contain `item_id`, `role`, `text`, `final`, `interrupted`, `sequence`
+and `type: "transcript"`. Updates are batched every 200 ms. The backend ignores
+duplicate/outdated snapshots and logs accepted text on INFO. Stop sends a complete
+final snapshot with `close: true` to repair transient synchronization failures.
+If transcript delivery fails, the UI shows it without tearing down working audio.
+
+Session state is in memory, expires one hour after creation and is limited to
+128 sessions / 1,000 transcript items per session. Restart clears it; use a single
+Uvicorn worker. Live captions are grouped per speaker using timestamp gaps; these
+display segments are not guaranteed conversational turns. Forwarded transcripts
+are client-reported, not an independent server-side observation of OpenAI.
 
 ## Docker
-
-Das Multi-Stage-Image baut das Frontend und liefert es zusammen mit dem Backend
-auf Port 8000 aus. Den API-Key erst beim Start übergeben:
 
 ```bash
 docker build -t medicus-ploppus .
 docker run --rm --name medicus-ploppus -p 127.0.0.1:8000:8000 --env-file backend/.env medicus-ploppus
 ```
 
-Öffne **http://localhost:8000**. `backend/.env` wie oben aus der Vorlage erstellen;
-die Datei wird durch `.dockerignore` vom Image ausgeschlossen. Der Container läuft
-als unprivilegierter Benutzer und hat einen Healthcheck auf `/health`.
+Open **http://localhost:8000** and enter the key there. The multi-stage image
+builds the frontend and serves it with FastAPI on the same port. `.env` files are
+excluded from the image. For hosting, forward `/api` to FastAPI and use HTTPS.
 
-## Protokoll und Unterbrechungen
-
-Nur JSON zwischen Browser und Backend; Audio wird als Base64 ohne WAV-Header übertragen.
-
-| Richtung | Event | Inhalt |
-| --- | --- | --- |
-| Browser → Backend | `audio.append` | `audio`: PCM16, 100-ms-Chunks |
-| Browser → Backend | `playback.cleared` | `interrupt_id`, `items`: Item-ID, Content-Index, `played_ms` |
-| Browser → Backend | `stop` | Sitzung beenden |
-| Backend → Browser | `session.ready` | `session_id`, `sample_rate` |
-| Backend → Browser | `audio.delta` | `item_id`, `content_index`, `audio` |
-| Backend → Browser | `playback.clear` | `interrupt_id` |
-| Backend → Browser | `speech.started` / `speech.stopped` | VAD-Status, bei Start `item_id` |
-| Backend → Browser | `transcript` | `item_id`, `role`, vollständiger bisheriger `text`, `final`, `interrupted` |
-| Backend → Browser | `error` | `message` |
-
-Alle Provider-Events und die GA-Session-Konfiguration liegen in
-`backend/voice/providers/openai.py`. Der Gateway enthält nur das Browser-Protokoll,
-Sitzungszustand und Transcript-Logging. Ein späterer Adapter implementiert den
-kleinen `VoiceProvider`-Vertrag; das Frontend bleibt unverändert.
-
-VAD bricht die laufende OpenAI-Antwort automatisch ab. Der Browser stoppt und
-leert sein Playback bei `playback.clear` und meldet für unvollständig gehörte
-Audio-Items die abgespielten Millisekunden. Der Adapter sendet daraufhin
-`conversation.item.truncate`, auch wenn die Antwort bereits vollständig generiert,
-aber noch im Browser gepuffert ist. Verspätete Audio-Deltas abgebrochener Antworten
-werden verworfen. Die Zeitmessung nutzt den AudioContext-Takt, berücksichtigt
-Ausgabelatenz und zählt Pausen zwischen Chunks nicht als abgespieltes Audio.
-
-Ein exaktes Wort-zu-Audio-Alignment liefert die API nicht. Das UI markiert deshalb
-generierten Text unterbrochener Antworten als möglicherweise teilweise ungehört;
-der Modellkontext wird anhand der Audiodauer gekürzt. Transkripte liegen nur für
-die Lebensdauer der Verbindung im Backend-Speicher; Text-Updates werden mit
-Session- und Item-ID auf INFO geloggt.
-
-## Tests
+## Verification
 
 ```bash
 python3 -m unittest discover -s backend/tests -v
@@ -98,30 +109,21 @@ npm test
 npm run build
 ```
 
-Die Backend-Tests brauchen nur Python: Sie verbinden den echten Gateway und
-OpenAI-Adapter mit simulierten Browser-/Provider-Verbindungen. Sie prüfen
-Audio-Weiterleitung, Transkripte, Unterbrechung samt Kontextkürzung, verspätete
-Deltas, Verbindungsabbruch, Stop während des Handshakes und Ressourcenfreigabe.
-Frontend-Tests prüfen PCM, Worklet-Chunking, Playback-Timing, Buffer-Leeren,
-Mikrofonfreigabe und den WebSocket-Lebenszyklus mit simulierten Browser-APIs.
+Tests cover config ownership, isolated session state, duplicate updates, final
+snapshot repair, native media tracks, direct requests, both providers, microphone
+cleanup, independent transcript synchronization and cookie persistence.
+The browser tests also run without Node using `gjs -m frontend/tests/client.test.mjs`.
+Executed here: 14 backend unit tests and 12 simulated browser checks passed.
+The React build, FastAPI HTTP integration and a real voice session could not be
+run in this environment because Node.js and installed backend dependencies are
+unavailable. The working standalone browser test is retained for comparison.
 
-Manueller Live-Smoke-Test mit API-Key:
+Manual checks: Start, speech/audio in both directions, overlapping speech,
+transcripts in the UI/backend log, Stop, restart, cookie restoration after refresh
+and cookie deletion. Test both providers separately with suitable model access.
 
-1. Start → Mikrofon erlauben → „Hello Alex, what brings you in today?“ fragen.
-2. Beide Transkripte und dieselben Texte im Backend-Log prüfen; Alex hören.
-3. Während Alex spricht „Sorry, how long have you had this cough?“ sagen.
-   Gepufferte Antwort muss stoppen; Alex soll auf die neue Frage antworten.
-4. Stop → keine weitere Audioausgabe, Mikrofonindikator aus. Erneut starten.
-5. Auch während Verbindung/Mikrofonfreigabe stoppen und Backend während eines
-   Gesprächs beenden: Das Mikrofon muss jeweils freigegeben werden.
+The standalone diagnostic page remains available at `/direct-live.html` with
+the original Try-it-out config. It does not use backend patient/session state.
 
-Ausführungsstand dieser Entwicklungsumgebung: 12 Offline-Backend-Tests und ein
-direkter JavaScript-Test des AudioWorklets (Chunking/PCM16) bestanden.
-Frontend-Tests/Build und echtes Mikrofon/OpenAI konnten hier nicht ausgeführt
-werden: Node.js und installierbare Backend-Abhängigkeiten fehlen; die Shell
-konnte GitHub/PyPI nicht erreichen. Der Live-Smoke-Test steht noch aus.
-
-Referenzen: [xAI-Beispiel](https://github.com/xai-org/xai-cookbook/tree/main/examples/voice-agent-web),
-[OpenAI Realtime GA](https://developers.openai.com/api/docs/guides/realtime-conversations),
-[OpenAI-Demo](https://github.com/openai/openai-agents-python/tree/main/examples/realtime/app).
-Herkunft und Lizenz des Audio-Codes: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Sources: [OpenAI WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc),
+[GPT Live sessions](https://developers.openai.com/api/docs/guides/live-conversations).

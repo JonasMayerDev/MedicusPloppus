@@ -1,5 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "noEmit": false, "outDir": ".test-build", "rootDir": "src/voice" },
-  "include": ["src/voice/audio.ts", "src/voice/client.ts", "src/voice/protocol.ts"]
-}

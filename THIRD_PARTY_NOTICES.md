@@ -1,13 +1,11 @@
 # Audio implementation sources
 
-The PCM conversion, microphone chunking, Web Audio playback queue and interruption
-handling in `frontend/src/voice/audio.ts` and `frontend/public/pcm-recorder.worklet.js`
-are adapted from the patterns in the official
+The earlier PCM proxy prototype used microphone chunking and Web Audio playback
+patterns from the official
 [xAI voice-agent-web example](https://github.com/xai-org/xai-cookbook/tree/main/examples/voice-agent-web),
-especially `client/src/hooks/useAudioStream.ts`. Changes include AudioWorklet
-capture, fixed 24 kHz PCM16 LE, scheduled playback, played-duration reports and
-cleanup during asynchronous startup. The example's direct provider connection
-is replaced with a complete backend proxy and a provider-independent protocol.
+especially `client/src/hooks/useAudioStream.ts`. That transport implementation
+has been removed. The current app uses native WebRTC media tracks and the OpenAI
+WebRTC session flow. The original license is retained below for provenance.
 
 The [OpenAI Realtime demo](https://github.com/openai/openai-agents-python/tree/main/examples/realtime/app)
 was also consulted as a reference for capture lifecycle and interruption events;
