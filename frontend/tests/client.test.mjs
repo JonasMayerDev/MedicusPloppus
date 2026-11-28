@@ -107,6 +107,17 @@ test("Realtime uses direct SDP multipart with backend configuration", async () =
   assert(s.track.stopped && s.peer().closed, "Realtime close releases resources");
 });
 
+test("Patient settings from the setup UI are sent to the backend session request", async () => {
+  const s = setup("openai_realtime");
+  const patient = { disease_id: "tia", symptom_ids: ["speech"], traits: { trust: 10 } };
+  await s.client.start("browser-key", patient);
+  const create = s.requests.find((request) => request.url === "/api/voice/sessions");
+  assert(JSON.stringify(JSON.parse(create.options.body)) === JSON.stringify({ patient }), "patient settings in body");
+  assert(!create.options.body.includes("browser-key"), "no key in backend body");
+  s.client.stop();
+  await s.client.delivery;
+});
+
 test("Stop during pending microphone permission releases late tracks without opening a session", async () => {
   let grant;
   const s = setup("gpt_live", () => new Promise((resolve) => { grant = resolve; }));

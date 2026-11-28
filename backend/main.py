@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.patient.engine import build_setup, public_catalog
 from backend.voice.providers.factory import create_provider
 from backend.voice.sessions import SessionStore
 
@@ -15,8 +16,16 @@ app = FastAPI(title="Virtual patient sessions")
 store = SessionStore()
 
 
+class PatientSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    disease_id: str = Field(max_length=100)
+    symptom_ids: list[str] = Field(max_length=50)
+    traits: dict[str, int] = Field(default_factory=dict, max_length=50)
+
+
 class CreateSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    patient: PatientSettings | None = None
 
 
 class TranscriptBatch(BaseModel):
@@ -37,11 +46,22 @@ async def health():
     return {"status": "ok"}
 
 
+@app.get("/api/patient/catalog")
+async def patient_catalog():
+    return public_catalog()
+
+
 @app.post("/api/voice/sessions", status_code=201)
 async def create_session(body: CreateSession, response: Response):
     response.headers["Cache-Control"] = "no-store"
+    setup = None
+    if body.patient:
+        try:
+            setup = build_setup(body.patient.model_dump())
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     provider = create_provider()
-    config = provider.configuration()
+    config = provider.configuration(setup)
     try:
         session = store.create(provider.name, config)
     except ValueError as exc:

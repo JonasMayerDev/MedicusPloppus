@@ -51,8 +51,8 @@ OPENAI_LIVE_VOICE=stone
 OPENAI_LIVE_BACKEND_MODEL=gpt-6-luna
 ```
 
-`PATIENT_SYSTEM_PROMPT` sets the patient history/personality for both providers.
-Defaults live in `backend/voice/patient.py`. Live uses the same patient facts for
+`PATIENT_SYSTEM_PROMPT` sets the fallback patient used when a session is created
+without UI settings (`{}`). Defaults live in `backend/voice/patient.py`. Live uses the same patient facts for
 its voice prompt and Responses reasoning backend. Optional
 `OPENAI_LIVE_INSTRUCTIONS` / `OPENAI_LIVE_BACKEND_INSTRUCTIONS` override those
 separately. Config is chosen on the backend, then supplied to the browser to
@@ -67,6 +67,30 @@ Provider-specific session configuration is in `backend/voice/providers/`;
 native event normalization is in `frontend/src/voice/normalize.js`.
 Frontend captions and application state use TypeScript types, while the small
 browser transport modules are plain ES modules reusable in dependency-free tests.
+
+## Patient setup
+
+The setup panel configures the patient before a consultation:
+
+1. **Specialty**: Dermatology, Neurology, Psychology, Trauma & Emergency.
+2. **Condition**: three cases per specialty with a diagnostic difficulty of 1–5.
+3. **Symptoms**: all typical symptoms are active. Unticked symptoms are denied by
+   the patient, and facts that depend on them (`requires`) are dropped.
+4. **Character**: 11 bipolar sliders (e.g. Reserved ↔ Outspoken, Distrustful ↔
+   Trusting, Downplaying ↔ Dramatizing) plus presets. Talkativeness, trust and
+   shame set how readily facts are revealed over time. For `openai_realtime`,
+   talkativeness also sets the VAD silence before the patient answers (outspoken
+   patients jump in faster).
+
+The difficulty meter (Easy < 25 ≤ Medium < 60 ≤ Hard) is a UI estimate from the
+disease difficulty, removed symptoms and how far sliders point to their harder ends
+(`frontend/src/patient/difficulty.ts`, weights in the catalog).
+
+Cases, symptoms and trait texts live in `backend/patient/catalog.json`; the prompt
+builder is `backend/patient/engine.py`. `GET /api/patient/catalog` returns only what
+the UI needs (no facts, beliefs or prompt texts). `POST /api/voice/sessions` accepts
+`{"patient": {"disease_id", "symptom_ids", "traits": {id: 0..100}}}`. Cases are
+illustrative and not medically validated.
 
 ## Backend conversation access
 

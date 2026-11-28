@@ -1,11 +1,11 @@
 :root { font-family: 'DM Sans', system-ui, sans-serif; color: #173c40; background: #f4f6f2; font-synthesis: none; }
 * { box-sizing: border-box; }
 body { margin: 0; }
-main { max-width: 960px; margin: auto; padding: 32px 28px; }
+main { max-width: 1120px; margin: auto; padding: 32px 28px; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { font-family: Manrope, sans-serif; font-weight: 800; letter-spacing: -0.7px; font-size: 22px; }
 .tag { color: #697d7d; font-size: 12px; }
-.intro { padding: 70px 0 30px; max-width: 650px; }
+.intro { padding: 56px 0 28px; max-width: 650px; }
 .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 2px; color: #64806a; }
 h1 { font-family: Manrope, sans-serif; font-size: clamp(32px, 5vw, 48px); line-height: 1.18; letter-spacing: -1.8px; margin: 16px 0; }
 .intro > p:last-child { color: #607573; line-height: 1.7; max-width: 560px; font-size: 15px; }
@@ -35,5 +35,65 @@ button:focus-visible { outline: 3px solid #8abda0; outline-offset: 3px; }
 small { display: block; margin-top: 6px; color: #78877d; font-size: 11px; }
 .error { margin: 20px 24px 0; padding: 12px; background: #fff0eb; color: #943f2e; font-size: 13px; border-radius: 8px; }
 footer { text-align: center; margin: 22px 0; font-size: 11px; color: #819087; }
+/* Patient setup */
+.setup { background: white; border: 1px solid #dce4dc; border-radius: 18px; margin-bottom: 24px; box-shadow: 0 14px 40px #173c4006; }
+.setup-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; padding: 22px 24px; border-bottom: 1px solid #edf0eb; }
+.setup-head h2 { font-family: Manrope, sans-serif; margin: 6px 0 2px; font-size: 22px; letter-spacing: -0.5px; }
+.setup-head .eyebrow { margin: 0; }
+.muted { color: #607573; margin: 0; }
+.small { font-size: 12px; line-height: 1.5; }
+.setup-grid { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; min-width: 0; }
+.setup-grid:disabled { opacity: .65; }
+.setup-col { padding: 20px 24px 24px; min-width: 0; }
+.setup-col + .setup-col { border-left: 1px solid #edf0eb; }
+.setup h3 { font-size: 13px; font-weight: 700; margin: 18px 0 10px; display: flex; justify-content: space-between; align-items: baseline; }
+.setup-col > h3:first-child { margin-top: 0; }
+.hint { font-weight: 500; color: #698071; font-size: 12px; }
+.segmented { display: flex; flex-wrap: wrap; gap: 6px; }
+.segmented button, .chip { background: #f1f4f1; color: #173c40; border: 1px solid #dce4dc; padding: 8px 12px; font-size: 13px; font-weight: 600; }
+.segmented button:hover, .chip:hover { background: #e5ece5; }
+.segmented button.selected { background: #173c40; color: white; border-color: #173c40; }
+.disease-list { display: grid; gap: 8px; }
+.disease { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; padding: 11px 14px; border: 1px solid #dce4dc; border-radius: 10px; cursor: pointer; font-size: 13px; }
+.disease.selected { border-color: #46865e; background: #f3f8f2; }
+.disease input { margin: 0; accent-color: #46865e; }
+.disease-name { font-weight: 600; }
+.disease-summary { grid-column: 2 / 4; color: #607573; font-size: 12px; line-height: 1.45; }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: #dce4dc; }
+.dots i.on { background: #b8693e; }
+.symptoms { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.symptoms label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 13px; padding: 6px 4px; cursor: pointer; }
+.symptoms label.off span { color: #9aa8a0; text-decoration: line-through; }
+.symptoms input { accent-color: #46865e; }
+.symptoms em { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; padding: 2px 6px; border-radius: 5px; }
+.tag-chief { background: #e3eef6; color: #2c5a7a; }
+.tag-key { background: #f6ecdf; color: #8a5524; }
+.tag-sensitive { background: #f4e6ee; color: #84406a; }
+button.link { background: none; color: #46865e; padding: 6px 0; font-size: 12px; text-decoration: underline; }
+button.link:hover { background: none; color: #173c40; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.chip { border-radius: 999px; padding: 6px 12px; font-size: 12px; }
+.traits { display: grid; gap: 6px; }
+.trait { display: grid; grid-template-columns: 120px 1fr 120px; align-items: center; gap: 10px; font-size: 12px; padding: 3px 0; }
+.trait input { width: 100%; accent-color: #173c40; }
+.pole { color: #8b9b93; line-height: 1.3; }
+.pole.right { text-align: right; }
+.pole.active { color: #173c40; font-weight: 700; }
+.difficulty { min-width: 260px; max-width: 380px; flex: 1; }
+.difficulty-row { display: flex; align-items: baseline; gap: 10px; }
+.difficulty-label { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; color: #64806a; text-transform: uppercase; }
+.difficulty-level { font-family: Manrope, sans-serif; font-size: 20px; }
+.difficulty.easy .difficulty-level { color: #3c7a52; }
+.difficulty.medium .difficulty-level { color: #a46a1f; }
+.difficulty.hard .difficulty-level { color: #a33a2a; }
+.meter { position: relative; display: flex; height: 8px; border-radius: 4px; overflow: visible; margin: 8px 0; }
+.zone { height: 100%; }
+.zone.easy { flex: 25; background: #cfe5d4; border-radius: 4px 0 0 4px; }
+.zone.medium { flex: 35; background: #f2dfbf; }
+.zone.hard { flex: 40; background: #efc9c1; border-radius: 0 4px 4px 0; }
+.marker { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: #173c40; transition: left .25s ease; }
+@media (max-width: 860px) { .setup-grid { grid-template-columns: 1fr; } .setup-col + .setup-col { border-left: 0; border-top: 1px solid #edf0eb; } }
+@media (max-width: 540px) { .trait { grid-template-columns: 1fr 1fr; } .trait input { grid-column: 1 / 3; grid-row: 2; } .setup-col, .setup-head { padding: 16px; } }
 @media (max-width: 540px) { main { padding: 24px 16px; } .tag { max-width: 110px; text-align: right; } .intro { padding-top: 46px; } .controls { align-items: stretch; flex-direction: column; padding: 18px; } .transcript { padding: 18px; } .message { max-width: 95%; } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
