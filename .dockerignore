@@ -1,0 +1,14 @@
+.git
+.agents
+.aws
+.codex
+.venv
+.local-tools
+**/node_modules
+**/dist
+**/.test-build
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+!**/.env.example
