@@ -29,7 +29,7 @@ npm run dev
 ```
 
 Open **http://localhost:5173**, enter your API key and start Voice Mode. Speak to
-Alex in English; speak during an answer to test interruptions. Native WebRTC
+the patient (e.g. Mia, in German); speak during an answer to test interruptions. Native WebRTC
 handles audio playback. Stop releases the microphone immediately, ends the
 connection, and syncs a final transcript snapshot. The transcript remains visible.
 
@@ -51,8 +51,8 @@ OPENAI_LIVE_VOICE=stone
 OPENAI_LIVE_BACKEND_MODEL=gpt-6-luna
 ```
 
-`PATIENT_SYSTEM_PROMPT` sets the patient history/personality for both providers.
-Defaults live in `backend/voice/patient.py`. Live uses the same patient facts for
+Patient prompts live in `backend/patient/`, one Markdown file per persona (see
+below). Live uses the same patient facts for
 its voice prompt and Responses reasoning backend. Optional
 `OPENAI_LIVE_INSTRUCTIONS` / `OPENAI_LIVE_BACKEND_INSTRUCTIONS` override those
 separately. Config is chosen on the backend, then supplied to the browser to
@@ -81,8 +81,23 @@ The UI is organised around training sessions (`#/` list, `#/new` patient choice,
 
 Sessions are stored as JSON files in `backend/data/consultations/` (override with
 `DATA_DIR`; gitignored). A session can span several voice connections: when it is
-resumed, the patient prompt includes the conversation so far. Personas live in
-`backend/voice/patient.py`.
+resumed, the patient prompt includes the conversation so far.
+
+Personas: every `backend/patient/prompt_patient_<n>_<slug>.md` appears on the
+patient selection page (ordered by `<n>`, id `<slug>`) and its content is that
+patient's system prompt. New files show up without a restart. An optional front
+matter block at the top sets the card (`name`, `age`, `summary`, `difficulty` 1–5);
+it is not sent to the model:
+
+```markdown
+---
+name: Mia Wagner
+age: 27
+summary: Seit drei Wochen stark juckende, gerötete Armbeugen.
+difficulty: 3
+---
+# ROLLE: …
+```
 
 | Endpoint | Purpose |
 | --- | --- |

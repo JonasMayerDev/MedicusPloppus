@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from backend.consultations import (DIAGNOSIS_PENDING, EVALUATION, IN_CONVERSATION, ConsultationError,
                                    ConsultationStore, summary)
-from backend.voice.patient import PATIENT_PROMPT, PERSONAS, resume_prompt
+from backend.voice.patient import persona, persona_prompt, personas, resume_prompt
 
 
 def entry(id, role="user", text="Hello", final=True):
@@ -18,7 +18,7 @@ class ConsultationStoreTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.store = ConsultationStore(self.directory.name)
-        self.consultation = self.store.create("Cough", "Dr. Test", PERSONAS["alex_morgan"])
+        self.consultation = self.store.create("Cough", "Dr. Test", persona("mia-wagner"))
 
     def tearDown(self):
         self.directory.cleanup()
@@ -65,7 +65,7 @@ class ConsultationStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.get(id)["transcript"]), 3)
 
     def test_listing_is_newest_first_and_summary_has_no_transcript(self):
-        second = self.store.create("Second", "", PERSONAS["alex_morgan"])
+        second = self.store.create("Second", "", persona("mia-wagner"))
         self.assertEqual([c["id"] for c in self.store.list()][0], second["id"])
         self.assertNotIn("transcript", summary(second))
 
@@ -77,16 +77,23 @@ class ConsultationStoreTests(unittest.TestCase):
 
 class ResumePromptTests(unittest.TestCase):
     def test_resume_prompt_contains_previous_conversation(self):
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resume_prompt("alex_morgan", []), PATIENT_PROMPT)
-            prompt = resume_prompt("alex_morgan", [
-                {"role": "user", "text": "How long have you had the cough?"},
-                {"role": "assistant", "text": "About three days."},
-                {"role": "user", "text": "  "},
-            ])
+        self.assertEqual(resume_prompt("mia-wagner", []), persona_prompt("mia-wagner"))
+        prompt = resume_prompt("mia-wagner", [
+            {"role": "user", "text": "How long have you had the cough?"},
+            {"role": "assistant", "text": "About three days."},
+            {"role": "user", "text": "  "},
+        ])
         self.assertIn("Doctor: How long have you had the cough?", prompt)
         self.assertIn("You: About three days.", prompt)
         self.assertIn("resuming", prompt)
+
+    def test_every_prompt_file_is_a_persona(self):
+        from backend.voice.patient import PROMPT_DIR
+        files = sorted(PROMPT_DIR.glob("prompt_patient_*.md"))
+        self.assertEqual(len(personas()), len(files))
+        mia = persona("mia-wagner")
+        self.assertEqual((mia["name"], mia["age"]), ("Mia Wagner", 27))
+        self.assertTrue(persona_prompt("mia-wagner").startswith("# ROLLE"))
 
     def test_unknown_persona(self):
         with self.assertRaises(KeyError):
@@ -110,9 +117,9 @@ class ApiTests(unittest.TestCase):
 
     def test_full_flow_over_http(self):
         c = self.client
-        self.assertEqual(c.get("/api/personas").json()[0]["name"], "Alex Morgan")
-        created = c.post("/api/consultations", json={"persona_id": "alex_morgan", "doctor": "Dr. A"}).json()
-        self.assertEqual(created["title"], "Consultation with Alex Morgan")
+        self.assertEqual(c.get("/api/personas").json()[0]["name"], "Mia Wagner")
+        created = c.post("/api/consultations", json={"persona_id": "mia-wagner", "doctor": "Dr. A"}).json()
+        self.assertEqual(created["title"], "Consultation with Mia Wagner")
         voice = c.post("/api/voice/sessions", json={"consultation_id": created["id"]}).json()
         c.post(f"/api/voice/sessions/{voice['session_id']}/events", json={"events": [entry("u1")]})
         self.assertEqual(c.get(f"/api/consultations/{created['id']}").json()["transcript"][0]["text"], "Hello")

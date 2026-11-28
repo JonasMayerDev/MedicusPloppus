@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from backend.voice.patient import PATIENT_PROMPT
+from backend.voice.patient import default_prompt
 from backend.voice.providers.factory import create_provider
 from backend.voice.providers.gpt_live import GPTLiveProvider
 from backend.voice.providers.openai import OpenAIProvider
@@ -97,8 +97,8 @@ class ConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             provider = GPTLiveProvider()
             config = provider.configuration()
-        self.assertIn(PATIENT_PROMPT, config["instructions"])
-        self.assertIn(PATIENT_PROMPT, config["delegation"]["responses"]["instructions"])
+        self.assertIn(default_prompt(), config["instructions"])
+        self.assertIn(default_prompt(), config["delegation"]["responses"]["instructions"])
         self.assertEqual(config["audio"]["output"]["voice"], "stone")
         self.assertNotIn("format", config["audio"])
         self.assertEqual(provider.connection(config), {
@@ -110,15 +110,15 @@ class ConfigurationTests(unittest.TestCase):
             provider = OpenAIProvider()
             config = provider.configuration()
         self.assertEqual(config["type"], "realtime")
-        self.assertEqual(config["instructions"], PATIENT_PROMPT)
+        self.assertEqual(config["instructions"], default_prompt())
         self.assertTrue(config["audio"]["input"]["turn_detection"]["interrupt_response"])
         self.assertEqual(provider.connection(config)["type"], "realtime_direct")
         self.assertNotIn("format", config["audio"]["input"])
 
     def test_configuration_does_not_include_api_keys(self):
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "private-backend-key", "PATIENT_SYSTEM_PROMPT": "Custom patient"}):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "private-backend-key"}):
             for provider in [GPTLiveProvider(), OpenAIProvider()]:
-                config = provider.configuration()
+                config = provider.configuration("Custom patient")
                 self.assertIn("Custom patient", config["instructions"])
                 self.assertNotIn("private-backend-key", str(config))
 

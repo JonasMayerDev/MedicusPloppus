@@ -1,31 +1,95 @@
-"""Patient personas, used only on the backend."""
+"""Patient personas, loaded from one Markdown prompt file per persona.
 
-import os
+Every ``backend/patient/prompt_patient_<n>_<slug>.md`` is a selectable persona; ``<n>``
+orders the selection page and ``<slug>`` (e.g. ``mia-wagner``) is the persona id. The
+whole file is the system prompt. An optional front matter block at the very top sets
+the public card metadata (it is stripped from the prompt):
 
-PATIENT_PROMPT = """You are Alex Morgan, a 42-year-old patient in a teaching consultation.
-Speak naturally in English to a medical student. You have had a dry cough and a
-mild fever for three days. You have no chronic conditions, take no regular
-medications and have no known allergies. Answer briefly as the patient, keep
-these facts consistent, and let the student lead the conversation. Do not act
-as a doctor or explain this role-play. Wait for the student to speak first."""
+    ---
+    name: Mia Wagner
+    age: 27
+    summary: Juckende, gerötete Armbeugen seit drei Wochen.
+    difficulty: 2
+    ---
 
-# Public persona metadata for the selection page. The prompt never leaves the backend
-# except as part of the session configuration handed to the browser for WebRTC.
-PERSONAS = {
-    "alex_morgan": {
-        "id": "alex_morgan",
-        "name": "Alex Morgan",
-        "age": 42,
-        "summary": "Dry cough and mild fever for three days.",
-        "difficulty": 1,
-    },
-}
+Without front matter the name comes from the slug, the age from "<n> Jahre alt" and
+the summary from the heading's parenthesis. Files are re-read on every call, so new
+personas appear without a backend restart.
+"""
+
+import re
+from pathlib import Path
+
+PROMPT_DIR = Path(__file__).resolve().parent.parent / "patient"
+
+_FILE = re.compile(r"^prompt_patient_(\d+)_([a-z0-9][a-z0-9-]*)$")
+_FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
+_AGE = re.compile(r"(\d{1,3}) Jahre alt")
+_HEADING_NOTE = re.compile(r"^#\s.*\(([^)]+)\)\s*$", re.M)
+
+
+def _parse(path):
+    match = _FILE.match(path.stem)
+    if not match:
+        return None
+    order, slug = int(match.group(1)), match.group(2)
+    text = path.read_text(encoding="utf-8-sig")
+    meta = {}
+    front = _FRONT_MATTER.match(text)
+    if front:
+        text = text[front.end():]
+        for line in front.group(1).splitlines():
+            key, sep, value = line.partition(":")
+            if sep:
+                meta[key.strip().lower()] = value.strip()
+    prompt = text.strip()
+    if not prompt:
+        return None
+    age = meta.get("age") or (_AGE.search(prompt) or [None, 0])[1]
+    note = _HEADING_NOTE.search(prompt)
+    try:
+        difficulty = min(5, max(1, int(meta.get("difficulty", 1))))
+    except ValueError:
+        difficulty = 1
+    persona = {
+        "id": slug,
+        "name": meta.get("name") or " ".join(part.capitalize() for part in slug.split("-")),
+        "age": int(age) if str(age).isdigit() else 0,
+        "summary": meta.get("summary") or (note.group(1) if note else ""),
+        "difficulty": difficulty,
+    }
+    return order, persona, prompt
+
+
+def _load():
+    if not PROMPT_DIR.is_dir():
+        return {}
+    entries = [entry for path in PROMPT_DIR.glob("prompt_patient_*.md") if (entry := _parse(path))]
+    entries.sort(key=lambda entry: (entry[0], entry[1]["id"]))
+    return {persona["id"]: (persona, prompt) for _, persona, prompt in entries}
+
+
+def personas():
+    """Public persona metadata for the selection page, in file order."""
+    return [persona for persona, _ in _load().values()]
+
+
+def persona(persona_id):
+    """Public metadata of one persona, or None."""
+    entry = _load().get(persona_id)
+    return entry[0] if entry else None
 
 
 def persona_prompt(persona_id):
-    if persona_id not in PERSONAS:
-        raise KeyError(persona_id)
-    return os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT)
+    return _load()[persona_id][1]
+
+
+def default_prompt():
+    """Prompt of the first persona, for voice sessions started without a consultation."""
+    loaded = _load()
+    if not loaded:
+        raise RuntimeError(f"No patient prompts found in {PROMPT_DIR}")
+    return next(iter(loaded.values()))[1]
 
 
 def resume_prompt(persona_id, transcript, limit=80):

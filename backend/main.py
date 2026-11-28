@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.consultations import IN_CONVERSATION, ConsultationError, ConsultationStore, summary
-from backend.voice.patient import PERSONAS, resume_prompt
+from backend.voice.patient import persona as find_persona, personas as list_personas, resume_prompt
 from backend.voice.providers.factory import create_provider
 from backend.voice.sessions import SessionStore
 
@@ -73,7 +73,7 @@ async def health():
 
 @app.get("/api/personas")
 async def personas():
-    return list(PERSONAS.values())
+    return list_personas()
 
 
 @app.get("/api/consultations")
@@ -84,7 +84,7 @@ async def list_consultations(response: Response):
 
 @app.post("/api/consultations", status_code=201)
 async def create_consultation(body: CreateConsultation):
-    persona = PERSONAS.get(body.persona_id)
+    persona = find_persona(body.persona_id)
     if persona is None:
         raise HTTPException(422, "Unknown persona")
     title = body.title.strip() or f"Consultation with {persona['name']}"
@@ -120,7 +120,10 @@ async def create_session(body: CreateSession, response: Response):
         consultation = consultation_call(consultations.get, body.consultation_id)
         if consultation["status"] != IN_CONVERSATION:
             raise HTTPException(409, "This session is no longer in conversation")
-        instructions = resume_prompt(consultation["persona_id"], consultation["transcript"])
+        try:
+            instructions = resume_prompt(consultation["persona_id"], consultation["transcript"])
+        except KeyError:
+            raise HTTPException(409, "The patient prompt for this session no longer exists") from None
     provider = create_provider()
     config = provider.configuration(instructions)
     try:

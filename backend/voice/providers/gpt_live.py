@@ -2,14 +2,14 @@
 
 import os
 
-from backend.voice.patient import PATIENT_PROMPT
+from backend.voice.patient import default_prompt
 
 
 class GPTLiveProvider:
     name = "gpt_live"
 
     def configuration(self, instructions=None):
-        patient = instructions or os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT)
+        patient = instructions or default_prompt()
         voice = patient + "\nDelegate questions needing reasoning to the backend. Stay in the patient role."
         reasoning = patient + "\nReturn a concise answer for the patient to say. Preserve the patient history."
         if not instructions:

@@ -2,7 +2,7 @@
 
 import os
 
-from backend.voice.patient import PATIENT_PROMPT
+from backend.voice.patient import default_prompt
 
 
 class OpenAIProvider:
@@ -12,7 +12,7 @@ class OpenAIProvider:
         return {
             "type": "realtime",
             "model": os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
-            "instructions": instructions or os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT),
+            "instructions": instructions or default_prompt(),
             "output_modalities": ["audio"],
             "audio": {
                 "input": {
