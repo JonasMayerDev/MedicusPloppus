@@ -1,89 +1,39 @@
-import { useEffect, useRef, useState } from "react";
-import { VoiceClient } from "./voice/client";
-import { readApiKey, saveApiKey } from "./voice/key-cookie";
-import type { Transcript, VoiceStatus } from "./voice/protocol";
-
-const labels: Record<VoiceStatus, string> = {
-  idle: "Bereit für ein Gespräch", connecting: "Verbindung wird aufgebaut …",
-  listening: "Voice Mode aktiv", speaking: "Du sprichst …", stopping: "Gespräch wird beendet …",
-};
+import { useState } from "react";
+import SettingsDialog from "./components/SettingsDialog";
+import ConsultationPage from "./pages/ConsultationPage";
+import Home from "./pages/Home";
+import NewSession from "./pages/NewSession";
+import { parseRoute, paths, useHash } from "./router";
 
 export default function App() {
-  const [status, setStatus] = useState<VoiceStatus>("idle");
-  const [transcripts, setTranscripts] = useState<Transcript[]>([]);
-  const [error, setError] = useState("");
-  const [apiKey, setApiKey] = useState(readApiKey);
-  const client = useRef<VoiceClient | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const busy = useRef(false);
-  const end = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const cleanup = () => { client.current?.stop(); client.current?.dispose(); };
-    window.addEventListener("pagehide", cleanup);
-    return () => { window.removeEventListener("pagehide", cleanup); cleanup(); };
-  }, []);
-  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [transcripts]);
-
-  function start() {
-    if (busy.current || !audio.current) return;
-    if (!apiKey.trim()) { setError("Bitte einen OpenAI API-Key eingeben."); return; }
-    saveApiKey(apiKey);
-    busy.current = true;
-    setError("");
-    setTranscripts([]);
-    const voice = new VoiceClient((next) => {
-      if (client.current !== voice) return;
-      setStatus(next);
-      if (next === "idle") busy.current = false;
-    }, (event) => {
-      if (client.current !== voice) return;
-      setTranscripts((previous) => {
-        const index = previous.findIndex((entry) => entry.item_id === event.item_id);
-        if (index < 0) return [...previous, event];
-        return previous.map((entry, i) => i === index ? event : entry);
-      });
-    }, (message) => { if (client.current === voice) setError(message); }, audio.current);
-    client.current = voice;
-    void voice.start(apiKey);
-  }
+  const route = parseRoute(useHash());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const openSettings = () => setSettingsOpen(true);
 
   return (
-    <main>
-      <header><span className="brand">Medicus Ploppus</span><span className="tag">hackaTUM · Avelios</span></header>
-      <section className="intro">
-        <p className="eyebrow">ANAMNESE ÜBEN</p>
-        <h1>Ein Gespräch beginnt<br />mit Zuhören.</h1>
-        <p>Sprich mit Alex, deinem virtuellen Patienten. Stelle deine erste Frage auf Englisch — du kannst jederzeit nachfragen oder unterbrechen.</p>
-      </section>
-      <section className="conversation" aria-label="Voice-Gespräch">
-        <div className="connection-options">
-          <label htmlFor="custom-key">OpenAI API-Key</label>
-          <input id="custom-key" type="password" autoComplete="off" spellCheck={false}
-            value={apiKey} onChange={(event) => setApiKey(event.target.value)}
-            disabled={status !== "idle"} placeholder="sk-…" />
-          <p>Der Key wird beim Start für 30 Tage in einem Browser-Cookie gespeichert. Patient und Modell werden vom Backend konfiguriert.</p>
-          <button type="button" disabled={status !== "idle"} onClick={() => { setApiKey(""); saveApiKey(""); }}>Gespeicherten Key löschen</button>
-        </div>
-        <div className="controls">
-          <div><span className={`dot ${status !== "idle" ? "active" : ""}`} /><span role="status">{labels[status]}</span></div>
-          <button disabled={status === "stopping"} onClick={status === "idle" ? start : () => client.current?.stop()}>
-            {status === "idle" ? "Voice Mode starten" : status === "stopping" ? "Wird beendet …" : "Voice Mode stoppen"}
-          </button>
-        </div>
-        {error && <p className="error" role="alert">{error}</p>}
-        <audio className="voice-audio" ref={audio} autoPlay controls aria-label="Patienten-Audio" />
-        <div className="transcript" role="log" aria-label="Live-Transkript" aria-live="polite" aria-relevant="additions text">
-          {transcripts.length === 0 && <div className="empty"><span>Live-Transkript</span><p>Dein Gespräch erscheint hier.</p></div>}
-          {transcripts.map((entry) => <article key={entry.item_id} className={`message ${entry.role}`}>
-            <span className="speaker">{entry.role === "user" ? "Du" : "Alex · Patient"}</span>
-            <p>{entry.text || "…"}</p>
-            {entry.interrupted && <small>Unterbrochen · Transkript kann ungehörte Passagen enthalten</small>}
-            {!entry.final && entry.text && <small>Wird transkribiert …</small>}
-          </article>)}
-          <div ref={end} />
-        </div>
-      </section>
-      <footer>Direktes WebRTC-Audio · Transkripte werden mit dem Backend synchronisiert</footer>
-    </main>
+    <div className={`app ${route.name === "consultation" ? "app-full" : ""}`}>
+      <header className="topbar">
+        <a className="brand" href={paths.home}>
+          <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1" y="1" width="22" height="22" rx="6" />
+            <path d="M12 6.5v11M6.5 12h11" />
+          </svg>
+          Medicus Ploppus
+        </a>
+        <button type="button" className="settings-button" onClick={openSettings}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M10.3 2.8h3.4l.5 2.6 1.6.9 2.5-.9 1.7 2.9-2 1.8v1.8l2 1.8-1.7 2.9-2.5-.9-1.6.9-.5 2.6h-3.4l-.5-2.6-1.6-.9-2.5.9-1.7-2.9 2-1.8v-1.8l-2-1.8 1.7-2.9 2.5.9 1.6-.9z" />
+          </svg>
+          Settings
+        </button>
+      </header>
+      <main>
+        {route.name === "home" && <Home />}
+        {route.name === "new" && <NewSession />}
+        {route.name === "consultation" && <ConsultationPage key={route.id} id={route.id} onOpenSettings={openSettings} />}
+      </main>
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
   );
 }

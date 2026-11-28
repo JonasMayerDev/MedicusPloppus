@@ -109,7 +109,7 @@ export function parseSessionPlan(value: unknown): SessionPlan {
 
 export function parseSdpAnswer(value: unknown): string {
   if (!isRecord(value) || !isRecord(value.transport) || typeof value.transport.sdp !== "string" || !value.transport.sdp) {
-    throw new Error("OpenAI hat keine SDP-Antwort geliefert.");
+    throw new Error("OpenAI returned no SDP answer.");
   }
   return value.transport.sdp;
 }

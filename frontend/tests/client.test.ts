@@ -68,6 +68,16 @@ test("Realtime uses direct SDP multipart with backend configuration", async () =
   assert.ok(s.stream.track.stopped && s.peer().closed);
 });
 
+test("A training session is linked to the voice session request", async () => {
+  const s = setup({ provider: "openai_realtime" });
+  await s.client.start("browser-key", "c0ffee");
+  assert.deepEqual(s.errors, []);
+  assert.equal(s.requests[0].url, "/api/voice/sessions");
+  assert.deepEqual(JSON.parse(String(s.requests[0].options.body)), { consultation_id: "c0ffee" });
+  s.client.stop();
+  await s.client.delivery;
+});
+
 test("Stop during permission releases late tracks without creating a session", async () => {
   const mic = deferred<MockStream>();
   const s = setup({ getUserMedia: () => mic.promise });

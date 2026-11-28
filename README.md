@@ -68,11 +68,35 @@ native event normalization is in `frontend/src/voice/normalize.ts`.
 The frontend uses React + TypeScript. Transport, cookie handling, event
 normalization and tests are TypeScript too, with strict type checking.
 
+## Training sessions
+
+The UI is organised around training sessions (`#/` list, `#/new` patient choice,
+`#/sessions/{id}`). Each session moves through three states:
+
+| Status | Opens as |
+| --- | --- |
+| `in_conversation` | Patient view (face, body inset) + live chat. "Continue later" pauses; "Finish session" moves on. |
+| `diagnosis_pending` | Editable diagnosis and next steps. "Continue later" saves a draft; "Submit" is final. |
+| `evaluation` | Read-only diagnosis and conversation record. |
+
+Sessions are stored as JSON files in `backend/data/consultations/` (override with
+`DATA_DIR`; gitignored). A session can span several voice connections: when it is
+resumed, the patient prompt includes the conversation so far. Personas live in
+`backend/voice/patient.py`.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/personas` | Selectable patients |
+| `GET/POST /api/consultations` | List sessions (newest first) / create `{persona_id, title, doctor}` |
+| `GET/PATCH /api/consultations/{id}` | Full session / update `elapsed_seconds` or diagnosis draft |
+| `POST /api/consultations/{id}/finish` | Conversation → diagnosis pending |
+| `POST /api/consultations/{id}/submit` | `{diagnosis, next_steps}` → evaluation (read-only) |
+
 ## Backend conversation access
 
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /api/voice/sessions` with `{}` | Returns session ID, provider, connection URL and backend-selected config |
+| `POST /api/voice/sessions` with `{}` or `{consultation_id}` | Returns session ID, provider, connection URL and backend-selected config |
 | `POST /api/voice/sessions/{id}/events` | Receives transcript snapshots in `{events: [...], close: false}` |
 | `GET /api/voice/sessions/{id}` | Returns accumulated user/assistant transcripts and closed status |
 | `GET /health` | Healthcheck |
@@ -93,10 +117,11 @@ are client-reported, not an independent server-side observation of OpenAI.
 
 ```bash
 docker build -t medicus-ploppus .
-docker run --rm --name medicus-ploppus -p 127.0.0.1:8000:8000 --env-file backend/.env medicus-ploppus
+docker run --rm --name medicus-ploppus -p 127.0.0.1:8000:8000 -v medicus-data:/app/backend/data --env-file backend/.env medicus-ploppus
 ```
 
-Open **http://localhost:8000** and enter the key there. The multi-stage image
+The `medicus-data` volume keeps training sessions across container restarts.
+Open **http://localhost:8000** and enter the key under Settings. The multi-stage image
 builds the frontend and serves it with FastAPI on the same port. `.env` files are
 excluded from the image. For hosting, forward `/api` to FastAPI and use HTTPS.
 

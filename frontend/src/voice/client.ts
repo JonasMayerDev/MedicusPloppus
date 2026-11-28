@@ -29,25 +29,25 @@ export class VoiceClient {
     private readonly audio: HTMLAudioElement,
   ) {}
 
-  async start(apiKey: string): Promise<void> {
+  async start(apiKey: string, consultationId?: string): Promise<void> {
     this.onStatus("connecting");
     try {
-      if (!apiKey.trim()) throw new Error("Bitte einen OpenAI API-Key eingeben.");
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Mikrofonzugriff benötigt localhost oder HTTPS.");
+      if (!apiKey.trim()) throw new Error("Please add your OpenAI API key in the settings.");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access requires localhost or HTTPS.");
       const peer = new RTCPeerConnection();
       this.peer = peer;
       peer.ontrack = ({ track, streams }) => {
         if (this.closed || this.stopping) return;
         this.audio.srcObject = streams[0] ?? new MediaStream([track]);
-        this.audio.play().catch(() => this.onError("Bitte im Audio-Player auf Play klicken, um den Patienten zu hören."));
+        this.audio.play().catch(() => this.onError("Your browser blocked audio playback. Click anywhere on the page and try again."));
       };
       peer.onconnectionstatechange = () => {
         if (this.closed) return;
-        if (peer.connectionState === "failed") this.fail("WebRTC-Verbindung fehlgeschlagen.");
+        if (peer.connectionState === "failed") this.fail("WebRTC connection failed.");
         if (peer.connectionState === "disconnected") {
           clearTimeout(this.disconnectTimer);
           this.disconnectTimer = setTimeout(() => {
-            if (!this.closed && peer.connectionState === "disconnected") this.fail("WebRTC-Verbindung unterbrochen.");
+            if (!this.closed && peer.connectionState === "disconnected") this.fail("WebRTC connection lost.");
           }, 5000);
         }
       };
@@ -57,32 +57,33 @@ export class VoiceClient {
       if (this.closed) { microphone.getTracks().forEach((track) => track.stop()); return; }
       this.microphone = microphone;
       for (const track of microphone.getAudioTracks()) {
-        track.onended = () => { if (!this.stopping) this.fail("Der Mikrofonzugriff wurde beendet."); };
+        track.onended = () => { if (!this.stopping) this.fail("Microphone access ended."); };
         peer.addTrack(track, microphone);
       }
       const channel = peer.createDataChannel("oai-events");
       this.channel = channel;
       channel.onmessage = ({ data }) => {
         if (this.closed) return;
-        try { this.event(parseProviderEvent(JSON.parse(String(data)))); } catch { this.fail("Ungültiges Provider-Ereignis empfangen."); }
+        try { this.event(parseProviderEvent(JSON.parse(String(data)))); } catch { this.fail("Received an invalid provider event."); }
       };
-      channel.onerror = () => this.fail("WebRTC-Datenkanal fehlgeschlagen.");
-      channel.onclose = () => { if (!this.closed) this.fail("Die Voice-Verbindung wurde beendet."); };
+      channel.onerror = () => this.fail("WebRTC data channel failed.");
+      channel.onclose = () => { if (!this.closed) this.fail("The voice connection was closed."); };
       await peer.setLocalDescription(await peer.createOffer());
       if (this.closed) return;
       await this.waitForIce(peer);
       if (this.closed) return;
-      this.connectTimer = setTimeout(() => this.fail("Zeitüberschreitung beim Verbindungsaufbau."), 35000);
+      this.connectTimer = setTimeout(() => this.fail("Connection timed out."), 35000);
       const response = await fetch("/api/voice/sessions", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: "{}", signal: this.abort.signal, credentials: "omit",
+        body: consultationId ? JSON.stringify({ consultation_id: consultationId }) : "{}",
+        signal: this.abort.signal, credentials: "omit",
       });
       if (this.closed) return;
-      this.plan = parseSessionPlan(await this.json(response, "Backend-Session konnte nicht erstellt werden"));
+      this.plan = parseSessionPlan(await this.json(response, "Could not create a backend session"));
       this.normalizer = new TranscriptNormalizer(this.plan.provider);
       if (this.closed) { void this.flush(true); return; }
       const sdp = peer.localDescription?.sdp;
-      if (!sdp) throw new Error("Kein WebRTC-Angebot vorhanden.");
+      if (!sdp) throw new Error("No WebRTC offer available.");
       const connection = this.plan.connection;
       const headers: Record<string, string> = { Authorization: `Bearer ${apiKey.trim()}` };
       let body: BodyInit;
@@ -98,15 +99,15 @@ export class VoiceClient {
       const result = await fetch(connection.url, {
         method: "POST", headers, body, signal: this.abort.signal, credentials: "omit",
       });
-      if (!result.ok) throw new Error(`OpenAI HTTP ${result.status}. API-Key und Modellzugriff prüfen.`);
+      if (!result.ok) throw new Error(`OpenAI HTTP ${result.status}. Check your API key and model access.`);
       const answer = connection.type === "live_direct" ? parseSdpAnswer(await result.json()) : await result.text();
       if (this.closed) return;
-      if (!answer) throw new Error("OpenAI hat keine WebRTC-Antwort geliefert.");
+      if (!answer) throw new Error("OpenAI returned no WebRTC answer.");
       await peer.setRemoteDescription({ type: "answer", sdp: answer });
     } catch (error) {
       if (!this.closed) this.fail(error instanceof TypeError
-        ? "Verbindungsaufbau fehlgeschlagen. Backend, Netzwerk und OpenAI-CORS prüfen."
-        : error instanceof Error ? error.message : "Voice Mode konnte nicht gestartet werden.");
+        ? "Connection failed. Check the backend, network and OpenAI CORS."
+        : error instanceof Error ? error.message : "Voice mode could not be started.");
     }
   }
 
@@ -132,8 +133,8 @@ export class VoiceClient {
         error ? reject(error) : resolve();
       };
       const check = () => { if (peer.iceGatheringState === "complete") finish(); };
-      const timer = setTimeout(() => finish(new Error("WebRTC-ICE-Zeitüberschreitung.")), 10000);
-      this.iceCancel = () => finish(new Error("Verbindungsaufbau beendet."));
+      const timer = setTimeout(() => finish(new Error("WebRTC ICE timeout.")), 10000);
+      this.iceCancel = () => finish(new Error("Connection setup cancelled."));
       peer.addEventListener("icegatheringstatechange", check);
       check();
     });
@@ -152,7 +153,7 @@ export class VoiceClient {
     if (event.type === "error" || event.type === "conversation.item.input_audio_transcription.failed" ||
         (event.type === "response.event" && event.event?.type === "response.failed") ||
         (event.type === "response.done" && event.response?.status === "failed")) {
-      this.fail("OpenAI meldet einen Session- oder Modellfehler. Modellzugriff und Backend-Konfiguration prüfen.");
+      this.fail("OpenAI reported a session or model error. Check model access and backend configuration.");
     }
   }
 
@@ -182,7 +183,7 @@ export class VoiceClient {
         if (!response.ok) throw new Error("Transcript sync failed");
         this.syncError = false;
       } catch {
-        if (!this.syncError) this.onError("Transkript konnte nicht mit dem Backend synchronisiert werden. Der Audiopfad ist unabhängig davon.");
+        if (!this.syncError) this.onError("The transcript could not be saved. Audio is not affected.");
         this.syncError = true;
       } finally { clearTimeout(timer); }
     });

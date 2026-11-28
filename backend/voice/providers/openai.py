@@ -8,11 +8,11 @@ from backend.voice.patient import PATIENT_PROMPT
 class OpenAIProvider:
     name = "openai_realtime"
 
-    def configuration(self):
+    def configuration(self, instructions=None):
         return {
             "type": "realtime",
             "model": os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
-            "instructions": os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT),
+            "instructions": instructions or os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT),
             "output_modalities": ["audio"],
             "audio": {
                 "input": {

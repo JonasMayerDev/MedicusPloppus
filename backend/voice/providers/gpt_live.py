@@ -8,20 +8,24 @@ from backend.voice.patient import PATIENT_PROMPT
 class GPTLiveProvider:
     name = "gpt_live"
 
-    def configuration(self):
-        patient = os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT)
+    def configuration(self, instructions=None):
+        patient = instructions or os.getenv("PATIENT_SYSTEM_PROMPT", PATIENT_PROMPT)
+        voice = patient + "\nDelegate questions needing reasoning to the backend. Stay in the patient role."
+        reasoning = patient + "\nReturn a concise answer for the patient to say. Preserve the patient history."
+        if not instructions:
+            # Env overrides only apply to the default patient; a consultation's persona always wins.
+            voice = os.getenv("OPENAI_LIVE_INSTRUCTIONS", voice)
+            reasoning = os.getenv("OPENAI_LIVE_BACKEND_INSTRUCTIONS", reasoning)
         return {
             "store": False,
             "model": os.getenv("OPENAI_LIVE_MODEL", "gpt-live-1.1"),
-            "instructions": os.getenv("OPENAI_LIVE_INSTRUCTIONS", patient +
-                                      "\nDelegate questions needing reasoning to the backend. Stay in the patient role."),
+            "instructions": voice,
             "audio": {"output": {"voice": os.getenv("OPENAI_LIVE_VOICE", "stone")}},
             "delegation": {
                 "type": "responses",
                 "responses": {
                     "max_output_tokens": 512,
-                    "instructions": os.getenv("OPENAI_LIVE_BACKEND_INSTRUCTIONS", patient +
-                                              "\nReturn a concise answer for the patient to say. Preserve the patient history."),
+                    "instructions": reasoning,
                     "tools": [],
                     "model": os.getenv("OPENAI_LIVE_BACKEND_MODEL", "gpt-6-luna"),
                 },

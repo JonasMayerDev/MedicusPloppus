@@ -14,3 +14,5 @@
 !**/.env.example
 frontend/tests
 backend/tests
+quellen
+**/data

@@ -16,6 +16,7 @@ class Session:
     created_at: float = field(default_factory=time.monotonic)
     closed: bool = False
     transcripts: dict[str, dict] = field(default_factory=dict)
+    consultation_id: str | None = None
 
     def record(self, events, close=False):
         if len(events) > 1000:
@@ -65,14 +66,14 @@ class SessionStore:
             if now - session.created_at > self.ttl:
                 del self.sessions[id]
 
-    def create(self, provider, configuration):
+    def create(self, provider, configuration, consultation_id=None):
         self.prune()
         if len(self.sessions) >= self.capacity:
             closed = next((id for id, s in self.sessions.items() if s.closed), None)
             if closed is None:
                 raise ValueError("Too many active sessions")
             del self.sessions[closed]
-        session = Session(provider, configuration)
+        session = Session(provider, configuration, consultation_id=consultation_id)
         self.sessions[session.id] = session
         return session
 
