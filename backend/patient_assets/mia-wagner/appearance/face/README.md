@@ -6,6 +6,11 @@ The application keeps the original hair, clothing, outline and framing, and over
 
 All images remain ignored by Git. `dead` is retained as a legacy supported state; this set contains the ten requested living expressions.
 
+The adjacent `face.png.morph.json` files add matching, manually reviewed landmarks
+and a shared triangle mesh for animated expression transitions. The backend checks
+each image fingerprint before serving its metadata. See the [image guide](../../../README.md#precomputed-emotion-morphs)
+for regeneration and the `#/morph-preview` page for a manual comparison.
+
 | Display label | Saved image |
 | --- | --- |
 | Neutral (Grundzustand) | `neutral/face.png` (vorläufig eine Kopie von `hopeful`, bitte durch ein echtes neutrales Bild ersetzen) |
@@ -20,7 +25,34 @@ All images remain ignored by Git. `dead` is retained as a legacy supported state
 | Überraschung | `surprised/face.png` |
 | Enttäuscht | `disappointed/face.png` |
 
-## Final prompts
+## Speech variants
+
+All ten living emotions plus the standard view have an open speech state. Nervous
+reuses the first generated image; the other ten were generated with the built-in
+imagegen tool, each using its own resting emotion portrait as the edit target.
+All are 1312×1199 RGBA. Runtime face masking preserves default hair/clothing;
+the original AI files themselves can contain changes outside the face.
+
+| Resting portrait | Open speech image | Exact generation prompt |
+| --- | --- | --- |
+| `default/face.png` | `default/mouth/open.png` | [Prompt](default/mouth/README.md) |
+| `happy/face.png` | `happy/mouth/open.png` | [Prompt](happy/mouth/README.md) |
+| `sad/face.png` | `sad/mouth/open.png` | [Prompt](sad/mouth/README.md) |
+| `angry/face.png` | `angry/mouth/open.png` | [Prompt](angry/mouth/README.md) |
+| `fearful/face.png` | `fearful/mouth/open.png` | [Prompt](fearful/mouth/README.md) |
+| `skeptical/face.png` | `skeptical/mouth/open.png` | [Prompt](skeptical/mouth/README.md) |
+| `hopeful/face.png` | `hopeful/mouth/open.png` | [Prompt](hopeful/mouth/README.md) |
+| `pain/face.png` | `pain/mouth/open.png` | [Prompt](pain/mouth/README.md) |
+| `nervous/face.png` | `nervous/mouth/open.png` | [Prompt and provenance](nervous/mouth/README.md) |
+| `surprised/face.png` | `surprised/mouth/open.png` | [Prompt](surprised/mouth/README.md) |
+| `disappointed/face.png` | `disappointed/mouth/open.png` | [Prompt](disappointed/mouth/README.md) |
+
+The generated image only defines the full-open endpoint. The actual opening
+follows patient audio energy continuously. Existing open resting smiles/surprise
+remain stationary at silence, rather than forcing a new closed-mouth emotion.
+No speaking image is generated or used for the legacy `dead` state.
+
+## Final emotion prompts
 
 ### Freude (happy)
 

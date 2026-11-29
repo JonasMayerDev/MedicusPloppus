@@ -51,8 +51,12 @@ export class VoiceClient {
     private readonly audio: HTMLAudioElement,
     private readonly onEmotionChanged: (event: EmotionDecisionEvent) => void = () => {},
     private readonly onDiagnostic: (update: DiagnosticUpdate) => void = () => {},
+<<<<<<< HEAD
     private readonly onPatientLeft: (reason: string) => void = () => {},
     private readonly permissions: () => Record<string, boolean> = () => ({}),
+=======
+    private readonly onPatientAudio: (stream: MediaStream | null) => void = () => {},
+>>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
   ) {}
 
   async start(apiKey: string, consultationId?: string): Promise<void> {
@@ -64,7 +68,10 @@ export class VoiceClient {
       this.peer = peer;
       peer.ontrack = ({ track, streams }) => {
         if (this.closed || this.stopping) return;
-        this.audio.srcObject = streams[0] ?? new MediaStream([track]);
+        if (track.kind && track.kind !== "audio") return;
+        const patientStream = streams[0] ?? new MediaStream([track]);
+        this.audio.srcObject = patientStream;
+        this.onPatientAudio(patientStream);
         this.audio.play().catch(() => this.onError("Your browser blocked audio playback. Click anywhere on the page and try again."));
       };
       peer.onconnectionstatechange = () => {
@@ -398,6 +405,7 @@ export class VoiceClient {
     } else this.dispose();
   }
   private releaseAudio(): void {
+    this.onPatientAudio(null);
     this.microphone?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
     this.microphone = null;
     this.audio.pause();

@@ -109,6 +109,21 @@ expression; it holds the previous expression until its replacement loads.
 The full prompt set is recorded in the face folder README. Reload the page and
 start a new voice connection after updating the supported emotions.
 
+## Patient speech animation
+
+Mia's ten living expressions and default portrait each have an AI-generated open
+speech state. The main face and draggable face inset animate from the **remote
+patient audio track only**, using local Web Audio energy analysis. The user's
+microphone and transcript timing do not drive the mouth. Silence, Stop and
+muted/paused playback restore the resting expression; `dead` disables speech.
+This is an opening/closing prototype rather than phoneme-accurate lip sync.
+
+Emotion transitions remain smooth while the patient speaks: the renderer blends
+the resting/open states of both emotions together. A fixed face mask keeps hair
+and clothing stable. Image generation prompts and paths are listed in the
+[face asset guide](backend/patient_assets/mia-wagner/appearance/face/README.md).
+The microphone/audio-file experiment remains available at `#/speech-preview`.
+
 ## Training sessions
 
 The UI is organised around training sessions (`#/` list, `#/new` patient choice,

@@ -13,4 +13,8 @@ backend/data/
 !/backend/patient_assets/**/
 !/backend/patient_assets/**/.gitkeep
 !/backend/patient_assets/**/README.md
+<<<<<<< HEAD
 !/backend/patient_assets/**/report.json
+=======
+!/backend/patient_assets/**/*.morph.json
+>>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f

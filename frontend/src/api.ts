@@ -3,8 +3,19 @@ import type { Emotion, EmotionDecisionEvent } from "./voice/protocol";
 import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "./diagnostics";
 export type ConsultationStatus = "in_conversation" | "diagnosis_pending" | "evaluation";
 
+<<<<<<< HEAD
 export type PatientAppearance = { body: string | null; face: string | null; emotions: Partial<Record<Emotion, string | null>> };
 export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number; gender?: "female" | "male" | null; appearance?: PatientAppearance };
+=======
+export type PatientAppearance = {
+  body: string | null;
+  face: string | null;
+  emotions: Partial<Record<Emotion, string | null>>;
+  morphs?: Partial<Record<"face" | Emotion, string>>;
+  speech?: Partial<Record<"face" | Emotion, { image: string; morph: string }>>;
+};
+export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number; appearance?: PatientAppearance };
+>>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
 
 export type TranscriptEntry = {
   key: string;
