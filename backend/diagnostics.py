@@ -13,7 +13,7 @@ ACTIONS = {
     **{id: {"id": id, "label": label, "kind": "body"} for id, label in BODY_ACTIONS.items()},
     **{id: {"id": id, "label": label, "kind": "referral"} for id, label in REFERRAL_ACTIONS.items()},
 }
-NO_FINDINGS = "Keine Auffälligkeiten"
+NO_FINDINGS = "No abnormal findings"
 
 
 def image_files(persona_id, action_id):

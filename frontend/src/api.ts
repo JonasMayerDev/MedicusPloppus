@@ -4,7 +4,7 @@ import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "./diag
 export type ConsultationStatus = "in_conversation" | "diagnosis_pending" | "evaluation";
 
 export type PatientAppearance = { body: string | null; face: string | null; emotions: Partial<Record<Emotion, string | null>> };
-export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number; appearance?: PatientAppearance };
+export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number; gender?: "female" | "male" | null; appearance?: PatientAppearance };
 
 export type TranscriptEntry = {
   key: string;
@@ -30,6 +30,7 @@ export type ConsultationSummary = {
 
 export type Consultation = ConsultationSummary & {
   appearance?: PatientAppearance;
+  persona?: Persona | null;
   transcript: TranscriptEntry[];
   emotion?: Emotion | null;
   emotion_events?: (EmotionDecisionEvent & { key: string })[];

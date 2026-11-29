@@ -6,9 +6,9 @@ export const EMOTION_ICONS: Record<Emotion, string> = {
   pain: "😣", nervous: "😟", surprised: "😮", disappointed: "😞", dead: "💀",
 };
 export const EMOTION_LABELS: Record<Emotion, string> = {
-  happy: "Freude", sad: "Trauer", angry: "Wut", fearful: "Angst", skeptical: "Skeptisch",
-  hopeful: "Hoffnung", pain: "Schmerzen", nervous: "Unsicher/Nervös", surprised: "Überraschung",
-  disappointed: "Enttäuscht", dead: "Verstorben",
+  happy: "Content", sad: "Sad", angry: "Angry", fearful: "Afraid", skeptical: "Skeptical",
+  hopeful: "Hopeful", pain: "In pain", nervous: "Nervous", surprised: "Surprised",
+  disappointed: "Disappointed", dead: "Deceased",
 };
 
 export class EmotionMonitor {

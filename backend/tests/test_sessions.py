@@ -151,7 +151,7 @@ class ConfigurationTests(unittest.TestCase):
             config = provider.configuration()
         self.assertIn(default_prompt(), config["instructions"])
         self.assertIn(default_prompt(), config["delegation"]["responses"]["instructions"])
-        self.assertEqual(config["audio"]["output"]["voice"], "nuri")
+        self.assertEqual(config["audio"]["output"]["voice"], "gleam")
         self.assertNotIn("format", config["audio"])
         self.assertEqual(provider.connection(config), {
             "type": "live_direct", "url": "https://api.openai.com/v1/live/sessions", "session": config,
@@ -214,8 +214,8 @@ class ConfigurationTests(unittest.TestCase):
     def test_voice_matches_persona_gender_for_both_providers(self):
         with patch.dict(os.environ, {}, clear=True):
             live, realtime = GPTLiveProvider(), OpenAIProvider()
-            self.assertEqual(live.configuration("Patient", "female")["audio"]["output"]["voice"], "nuri")
-            self.assertEqual(live.configuration("Patient", "male")["audio"]["output"]["voice"], "flitz")
+            self.assertEqual(live.configuration("Patient", "female")["audio"]["output"]["voice"], "gleam")
+            self.assertEqual(live.configuration("Patient", "male")["audio"]["output"]["voice"], "meridian")
             self.assertEqual(realtime.configuration("Patient", "female")["audio"]["output"]["voice"], "marin")
             self.assertEqual(realtime.configuration("Patient", "male")["audio"]["output"]["voice"], "cedar")
         with patch.dict(os.environ, {"OPENAI_LIVE_VOICE_MALE": "custom-male"}, clear=True):
@@ -223,7 +223,7 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_default_persona_gender_selects_voice(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(GPTLiveProvider().configuration()["audio"]["output"]["voice"], "nuri")
+            self.assertEqual(GPTLiveProvider().configuration()["audio"]["output"]["voice"], "gleam")
 
     def test_patient_can_leave_with_both_providers(self):
         live = GPTLiveProvider().configuration("Patient")

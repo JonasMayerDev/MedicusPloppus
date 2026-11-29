@@ -88,7 +88,7 @@ class DiagnosticTests(DiagnosticFixture, unittest.TestCase):
             result = self.perform(action, request=f"perform-{action}")
             self.assertEqual(result["event"]["status"], "normal")
             self.assertEqual(result["event"]["message"], NO_FINDINGS)
-            self.assertEqual(result["event"]["message"], "Keine Auffälligkeiten")
+            self.assertEqual(result["event"]["message"], "No abnormal findings")
             self.assertEqual(result["event"]["images"], [])
 
     def test_image_lookup_is_patient_specific_and_rejects_traversal_and_unsupported_files(self):

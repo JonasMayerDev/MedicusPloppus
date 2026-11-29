@@ -17,9 +17,9 @@ mia-wagner/
         ├── skeptical/  # Skeptisch
         ├── hopeful/    # Hoffnung
         ├── pain/       # Schmerzen
-        ├── nervous/    # Unsicher/Nervös
-        ├── surprised/  # Überraschung
-        ├── disappointed/ # Enttäuscht
+        ├── nervous/    # uncertain, nervous
+        ├── surprised/  # surprised
+        ├── disappointed/ # disappointed
         └── dead/       # Legacy state
 ```
 
@@ -82,7 +82,7 @@ WebP, GIF and AVIF. Any number of files can be placed directly in an action's
 directory. Views are sorted by filename, so numeric prefixes control their order.
 Nested directories, `.gitkeep`, SVG and other documents are ignored.
 
-An empty/missing action directory displays “Keine Auffälligkeiten” after consent
+An empty/missing action directory displays “No abnormal findings” after consent
 instead of an image finding.
 No findings are supplied by default. Images are served only through recorded,
 successful diagnostic events, and can be reopened after finishing a consultation.

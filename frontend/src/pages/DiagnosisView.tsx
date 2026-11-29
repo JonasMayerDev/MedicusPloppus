@@ -7,6 +7,7 @@ import DiagnosticGallery from "../components/DiagnosticGallery";
 import type { DiagnosticEvent } from "../diagnostics";
 import { formatDate, formatDuration } from "../format";
 import { navigate, paths } from "../router";
+import { cleanSpeech } from "../speech";
 
 type Props = { consultation: Consultation };
 
@@ -56,6 +57,13 @@ export default function DiagnosisView({ consultation }: Props) {
         <StatusBadge status={consultation.status} />
       </div>
 
+      {consultation.patient_left && (
+        <p className="banner warn" role="status">
+          <strong>{firstName} left the consultation early.</strong>
+          {cleanSpeech(consultation.patient_left.reason) && <> Reason: {cleanSpeech(consultation.patient_left.reason)}</>}
+        </p>
+      )}
+
       <div className="diagnosis-layout">
         <section className="record" aria-label="Diagnosis">
           {readOnly ? (
@@ -81,7 +89,7 @@ export default function DiagnosisView({ consultation }: Props) {
               </label>
               <label className="field">
                 <span className="field-label">Recommended next steps</span>
-                <span className="field-hint">What would you recommend to the patient — tests, treatment, follow-up?</span>
+                <span className="field-hint">What would you recommend to the patient? Tests, treatment, follow up.</span>
                 <textarea rows={6} value={nextSteps} maxLength={10000} onChange={(e) => { setNextSteps(e.target.value); setSavedAt(null); }} />
               </label>
 
@@ -92,7 +100,7 @@ export default function DiagnosisView({ consultation }: Props) {
                   <span>Submit? You cannot edit the diagnosis afterwards.</span>
                   <button type="button" className="button ghost" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
                   <button type="button" className="button primary" disabled={busy} onClick={() => void submit()}>
-                    {busy ? "Submitting …" : "Submit"}
+                    {busy ? "Submitting" : "Submit"}
                   </button>
                 </div>
               ) : (
@@ -117,7 +125,7 @@ export default function DiagnosisView({ consultation }: Props) {
             {consultation.transcript.map((entry) => (
               <p key={entry.key} className={`record-line ${entry.role}`}>
                 <span className="mono">{entry.role === "user" ? "Doctor" : firstName}</span>
-                {entry.text}
+                {cleanSpeech(entry.text)}
               </p>
             ))}
             {(consultation.diagnostic_events ?? []).map((event) =>

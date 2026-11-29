@@ -91,7 +91,7 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
   const miaImage = !!image.url && personaId === "mia-wagner";
   const targets = image.url ? miaImage ? MIA_TARGETS : PHOTO_TARGETS : DRAWING_TARGETS;
   return (
-    <svg className="figure body-figure" viewBox="0 0 200 450" role={onExamine ? "group" : "img"} aria-label="Full-body view of the patient">
+    <svg className="figure body-figure" viewBox="0 0 200 450" preserveAspectRatio="xMidYMax meet" role={onExamine ? "group" : "img"} aria-label="Full-body view of the patient">
       <g transform={image.url ? "translate(0,-8.333333)" : undefined}>
       <g className="patient-art">
       {image.url ? <image key={image.url} href={image.url} x="-75" y="-8.333333" width="350" height="466.666667" preserveAspectRatio="xMidYMid meet" onError={image.onError} /> : <>
@@ -119,6 +119,13 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
   );
 }
 
+// Portrait photos are 1312×1199; the SVG uses that frame so the whole portrait always fits.
+const FACE_W = 1312;
+const FACE_H = 1199;
+// The 320×360 drawing, scaled to the portrait frame and centred.
+const DRAWING_SCALE = FACE_H / 360;
+const DRAWING_TRANSFORM = `translate(${((FACE_W - 320 * DRAWING_SCALE) / 2).toFixed(1)},0) scale(${DRAWING_SCALE.toFixed(4)})`;
+
 export function FaceFigure({ talking = false, emotion = null, appearance, personaId }: {
   talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance; personaId?: string;
 }) {
@@ -129,26 +136,24 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
   const maskId = `expression-${useId().replaceAll(":", "")}`;
   const blendExpression = personaId === "mia-wagner" && image.url === emotionalImage && !!image.url && !!original.url;
   const description = image.url && image.url === emotionalImage ? `Portrait of the patient: ${emotion}` : "Standard portrait of the patient";
+  const photo = { width: FACE_W, height: FACE_H, preserveAspectRatio: "xMidYMax meet" };
   return (
-    <svg className="figure face-figure" viewBox="0 0 320 360" preserveAspectRatio="xMidYMax meet" role="img" aria-label={description}>
+    <svg className="figure face-figure" viewBox={`0 0 ${FACE_W} ${FACE_H}`} preserveAspectRatio="xMidYMax meet" role="img" aria-label={description}>
       {blendExpression && <defs>
-        <filter id={`${maskId}-soft`}><feGaussianBlur stdDeviation="7" /></filter>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="360">
-          <svg width="320" height="360" viewBox="0 0 1312 1199" preserveAspectRatio="xMidYMax meet">
-            <path fill="white" filter={`url(#${maskId}-soft)`}
-              d="M510 210C560 165 780 160 853 215C892 260 912 345 904 430C913 520 875 652 810 704C748 755 617 755 550 700C477 641 447 529 451 440C450 344 470 258 510 210Z" />
-          </svg>
+        <filter id={`${maskId}-soft`}><feGaussianBlur stdDeviation="28" /></filter>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width={FACE_W} height={FACE_H}>
+          <path fill="white" filter={`url(#${maskId}-soft)`}
+            d="M510 210C560 165 780 160 853 215C892 260 912 345 904 430C913 520 875 652 810 704C748 755 617 755 550 700C477 641 447 529 451 440C450 344 470 258 510 210Z" />
         </mask>
       </defs>}
       <g className="patient-art">
       {blendExpression ? <>
-        <image href={original.url} width="320" height="360" preserveAspectRatio="xMidYMax meet" onError={original.onError} />
-        {shownExpression && shownExpression !== image.url && <image href={shownExpression} width="320" height="360"
-          preserveAspectRatio="xMidYMax meet" mask={`url(#${maskId})`} />}
-        <image key={image.url} href={image.url} width="320" height="360" preserveAspectRatio="xMidYMax meet"
+        <image href={original.url} {...photo} onError={original.onError} />
+        {shownExpression && shownExpression !== image.url && <image href={shownExpression} {...photo} mask={`url(#${maskId})`} />}
+        <image key={image.url} href={image.url} {...photo}
           mask={`url(#${maskId})`} opacity={shownExpression === image.url ? 1 : 0}
           onLoad={() => setShownExpression(image.url)} onError={image.onError} />
-      </> : image.url ? <image key={image.url} href={image.url} x="0" y="0" width="320" height="360" preserveAspectRatio="xMidYMax meet" onError={image.onError} /> : <>
+      </> : image.url ? <image key={image.url} href={image.url} {...photo} onError={image.onError} /> : <g transform={DRAWING_TRANSFORM}>
       <path className="skin" d="M36 360 C46 306 96 284 132 276 L188 276 C224 284 274 306 284 360 Z" />
       <path className="skin" d="M134 222 L131 276 C146 292 174 292 189 276 L186 222 Z" />
       <path className="skin" d="M106 128 C95 122 90 140 97 154 C100 160 106 161 109 158" />
@@ -162,7 +167,7 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
       {talking && emotion !== "dead"
         ? <ellipse className="mouth talking" cx="160" cy="199" rx="11" ry="5" />
         : <path className="line" d="M146 198 Q160 204 174 198" />}
-      </>}
+      </g>}
       </g>
     </svg>
   );

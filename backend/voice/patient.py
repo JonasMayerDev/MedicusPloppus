@@ -8,7 +8,7 @@ the public card metadata (it is stripped from the prompt):
     ---
     name: Mia Wagner
     age: 27
-    summary: Juckende, gerötete Armbeugen seit drei Wochen.
+    summary: Itchy, red elbow creases for three weeks.
     difficulty: 2
     gender: female
     ---
@@ -27,10 +27,8 @@ PROMPT_DIR = Path(__file__).resolve().parent.parent / "patient"
 
 _FILE = re.compile(r"^prompt_patient_(\d+)_([a-z0-9][a-z0-9-]*)$")
 _FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
-_AGE = re.compile(r"(\d{1,3}) Jahre alt")
+_AGE = re.compile(r"(\d{1,3}) (?:Jahre alt|years old|year-old)")
 _HEADING_NOTE = re.compile(r"^#\s.*\(([^)]+)\)\s*$", re.M)
-_GENDERS = {"female": "female", "weiblich": "female", "w": "female", "f": "female",
-            "male": "male", "männlich": "male", "maennlich": "male", "m": "male"}
 _GENDERS = {"female": "female", "weiblich": "female", "w": "female", "f": "female",
             "male": "male", "männlich": "male", "maennlich": "male", "m": "male"}
 

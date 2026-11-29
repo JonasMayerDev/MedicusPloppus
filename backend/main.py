@@ -129,7 +129,8 @@ async def create_consultation(body: CreateConsultation):
 async def get_consultation(id: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
     consultation = consultation_call(consultations.get, id)
-    return {**consultation, "appearance": patient_appearance(consultation["persona_id"])}
+    return {**consultation, "appearance": patient_appearance(consultation["persona_id"]),
+            "persona": find_persona(consultation["persona_id"])}
 
 
 @app.patch("/api/consultations/{id}")

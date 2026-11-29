@@ -14,11 +14,14 @@ export default function App() {
     <div className={`app ${route.name === "consultation" ? "app-full" : ""}`}>
       <header className="topbar">
         <a className="brand" href={paths.home}>
-          <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="1" y="1" width="22" height="22" rx="6" />
-            <path d="M12 6.5v11M6.5 12h11" />
+          <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+            <rect width="28" height="28" rx="8" />
+            <path d="M5 15h4.5l2-5 3.5 10 2.5-7 1.5 2H23" />
           </svg>
-          Medicus Ploppus
+          <span className="brand-text">
+            Medicus Ploppus
+            <span className="brand-sub">Clinical skills lab</span>
+          </span>
         </a>
         <button type="button" className="settings-button" onClick={openSettings}>
           <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -1,15 +1,15 @@
 """Voice choice per provider and patient gender.
 
-GPT Live voices are listed in the OpenAI live-conversations guide; ``nuri`` (feminine) and
-``flitz`` (masculine) are German voices, matching the German-speaking personas. Realtime
+GPT Live voices are listed in the OpenAI live-conversations guide; ``gleam`` (feminine) and
+``meridian`` (masculine) are North American English voices, matching the English personas. Realtime
 uses ``marin`` (feminine) and ``cedar`` (masculine). Every value can be overridden via env.
 """
 
 import os
 
 _DEFAULTS = {
-    "gpt_live": {"female": ("OPENAI_LIVE_VOICE_FEMALE", "nuri"), "male": ("OPENAI_LIVE_VOICE_MALE", "flitz"),
-                 None: ("OPENAI_LIVE_VOICE", "nuri")},
+    "gpt_live": {"female": ("OPENAI_LIVE_VOICE_FEMALE", "gleam"), "male": ("OPENAI_LIVE_VOICE_MALE", "meridian"),
+                 None: ("OPENAI_LIVE_VOICE", "gleam")},
     "openai_realtime": {"female": ("OPENAI_VOICE_FEMALE", "marin"), "male": ("OPENAI_VOICE_MALE", "cedar"),
                         None: ("OPENAI_VOICE", "marin")},
 }

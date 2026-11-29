@@ -47,8 +47,8 @@ Edit `backend/.env` and restart the backend/container:
 ```dotenv
 VOICE_PROVIDER=gpt_live
 OPENAI_LIVE_MODEL=gpt-live-1.1
-OPENAI_LIVE_VOICE_FEMALE=nuri
-OPENAI_LIVE_VOICE_MALE=flitz
+OPENAI_LIVE_VOICE_FEMALE=gleam
+OPENAI_LIVE_VOICE_MALE=meridian
 OPENAI_LIVE_BACKEND_MODEL=gpt-6-luna
 ```
 
@@ -84,9 +84,8 @@ including previous conversation when resuming. Classification instructions ask
 for realistic reactions consistent with this person's personality, fears and
 medical situation, with proportionate changes and emotional continuity.
 
-Choices include Freude (`happy`), Trauer (`sad`), Wut (`angry`), Angst (`fearful`),
-Skeptisch (`skeptical`), Hoffnung (`hopeful`), Schmerzen (`pain`), Unsicher/Nervös
-(`nervous`), Überraschung (`surprised`) and Enttäuscht (`disappointed`). The legacy
+Choices include `happy`, `sad`, `angry`, `fearful`,
+`skeptical`, `hopeful`, `pain`, `nervous`, `surprised` and `disappointed`. The legacy
 `dead` state requires an explicitly established death in the simulation. Changes update the badge, the patient portrait's expression,
 and add a small chat notice. They
 are forwarded as `emotion.updated` events and logged on INFO with session ID,
@@ -135,14 +134,14 @@ it is not sent to the model:
 ---
 name: Mia Wagner
 age: 27
-summary: Seit drei Wochen stark juckende, gerötete Armbeugen.
+summary: Itchy, red elbow creases for three weeks, worst at night.
 difficulty: 3
 gender: female
 ---
 # ROLLE: …
 ```
 
-`gender` (`female`/`male`) picks a matching voice: GPT Live `nuri`/`flitz` (German voices),
+`gender` (`female`/`male`) picks a matching voice: GPT Live `gleam`/`meridian` (English voices),
 Realtime `marin`/`cedar`, overridable via `OPENAI_LIVE_VOICE_FEMALE`/`_MALE` and
 `OPENAI_VOICE_FEMALE`/`_MALE`. Personas without a gender use `OPENAI_LIVE_VOICE` / `OPENAI_VOICE`.
 
@@ -181,7 +180,7 @@ Switch the avatar to **Body** and click an area. Without consent, the examinatio
 is blocked and logged in chat; `session.instructions.append` steers Live to react
 to the attempted examination. Realtime receives the same context as a system
 conversation item. This incident also enters the independent emotion assessment,
-even if no new speech has been transcribed. **Diagnosetools** in the patient panel opens
+even if no new speech has been transcribed. **Diagnostics** in the patient panel opens
 X-ray, ultrasound, MRI and blood test actions; each stays disabled until approved.
 The backend checks permission again before returning any finding.
 
@@ -194,7 +193,7 @@ backend/patient_assets/mia-wagner/diagnostics/xray/01_chest.png
 ```
 
 See [the asset folder guide](backend/patient_assets/README.md) for all action IDs
-and formats. Empty folders return “Keine Auffälligkeiten”. No example medical findings are invented.
+and formats. Empty folders return “No abnormal findings”. No example medical findings are invented.
 Popups over the patient panel cycle through all views using buttons or arrow
 keys; Escape closes them. The chat includes a thumbnail and a button to reopen
 the finding. Permissions, attempts and image references persist with the

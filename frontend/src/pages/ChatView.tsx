@@ -10,14 +10,15 @@ import { formatDuration } from "../format";
 import { navigate, paths } from "../router";
 import { VoiceClient } from "../voice/client";
 import { readApiKey } from "../voice/key-cookie";
-import { EMOTION_ICONS, EMOTION_LABELS } from "../voice/emotion";
+import { EMOTION_LABELS } from "../voice/emotion";
+import { cleanSpeech } from "../speech";
 import type { Emotion, VoiceStatus } from "../voice/protocol";
 
 const TARGET_SECONDS = 30 * 60;
 
 const voiceLabel: Record<VoiceStatus, string> = {
-  idle: "Microphone off", connecting: "Connecting …", listening: "Listening",
-  speaking: "You are speaking", stopping: "Pausing …",
+  idle: "Microphone off", connecting: "Connecting", listening: "Listening",
+  speaking: "You are speaking", stopping: "Pausing",
 };
 
 type Props = { consultation: Consultation; onChanged: () => void; onOpenSettings: () => void };
@@ -66,7 +67,11 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     return () => clearInterval(timer);
   }, [connected]);
 
-  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [entries.length, last?.text]);
+  // Scroll only the transcript itself, never the page (matters on small screens).
+  useEffect(() => {
+    const log = end.current?.parentElement;
+    if (log) log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
+  }, [entries.length, last?.text]);
 
   useEffect(() => {
     let active = true;
@@ -102,11 +107,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     window.addEventListener("pagehide", cleanup);
     return () => { window.removeEventListener("pagehide", cleanup); cleanup(); };
   }, []);
-
-  // Once the patient has walked out and the call has ended, the conversation is over for good.
-  useEffect(() => {
-    if (patientLeft !== null && status === "idle" && !leaving) void finish();
-  }, [patientLeft, status]);
 
   function start() {
     if (client.current || !audio.current || patientLeft !== null) return;
@@ -177,49 +177,91 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }
   }
 
-  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
-    : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving} appearance={consultation.appearance} personaId={consultation.persona_id} />;
-  const mini = view === "face" ? <BodyFigure appearance={consultation.appearance} personaId={consultation.persona_id} />
-    : <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />;
+  const figure = view === "face"
+    ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
+    : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving}
+      appearance={consultation.appearance} personaId={consultation.persona_id} />;
+  const persona = consultation.persona;
+  const referrals = diagnosticActions.filter((action) => action.kind === "referral");
+  const progress = Math.min(1, elapsed / TARGET_SECONDS);
+  const ended = patientLeft !== null;
 
   return (
     <div className="consult">
       <section className="stage" aria-label="Patient view">
-        <div className="stage-top">
-          <span className="stage-name">{consultation.persona_name}</span>
-        </div>
-        <div className="diagnostic-controls stage-referrals">
-          <button type="button" className="button ghost" aria-expanded={showReferrals} onClick={() => setShowReferrals((value) => !value)}>
-            Diagnosetools
-          </button>
-          {showReferrals && <div className="referral-list">
-            {diagnosticActions.filter((action) => action.kind === "referral").map((action) =>
-              <button key={action.id} type="button" className="button ghost"
-                disabled={!permissions[action.id] || performing || leaving}
-                title={permissions[action.id] ? `Perform ${action.label}` : "Ask the patient for permission first"}
-                onClick={() => void examine(action.id)}>{action.label}</button>)}
-          </div>}
-        </div>
-
-        <div className={`stage-main stage-${view}`}>{main}</div>
-        <div className="stage-status">
-          <div className={`emotion-badge emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
-            {emotion ? <><span aria-hidden="true">{EMOTION_ICONS[emotion]}</span> {EMOTION_LABELS[emotion]}</> : "Assessing emotion …"}
+        <header className="stage-head">
+          <div className="patient-id">
+            <span className="kicker">Patient</span>
+            <h1 className="stage-name">{consultation.persona_name}</h1>
+            {persona && <p className="patient-meta">
+              <span className="mono">{persona.age} years{persona.gender ? `, ${persona.gender}` : ""}</span>
+              {persona.summary && <span className="patient-complaint">{persona.summary}</span>}
+            </p>}
           </div>
-          <span className={`live-pill ${connected ? "on" : ""}`}>{connected ? "Live" : "Paused"}</span>
+          <div className="stage-tools">
+            <div className="segmented" role="tablist" aria-label="Patient view">
+              <button type="button" role="tab" aria-selected={view === "face"} className={view === "face" ? "on" : ""}
+                onClick={() => setView("face")}>Portrait</button>
+              <button type="button" role="tab" data-view-toggle aria-selected={view === "body"} className={view === "body" ? "on" : ""}
+                onClick={() => setView("body")}>Full body</button>
+            </div>
+            <div className="dx-menu">
+              <button type="button" className="button ghost small" aria-expanded={showReferrals} onClick={() => setShowReferrals((value) => !value)}>
+                Diagnostics
+                <svg className="caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+              </button>
+              {showReferrals && <div className="referral-list" role="menu">
+                <p className="menu-hint">Ask for consent first. Tests unlock once the patient agrees.</p>
+                {referrals.map((action) => {
+                  const allowed = !!permissions[action.id];
+                  return <button key={action.id} type="button" role="menuitem" className={`menu-item ${allowed ? "allowed" : ""}`}
+                    disabled={!allowed || performing || leaving} onClick={() => { setShowReferrals(false); void examine(action.id); }}>
+                    <span>{action.label}</span>
+                    <span className="menu-state mono">{allowed ? "Consent given" : "Needs consent"}</span>
+                  </button>;
+                })}
+              </div>}
+            </div>
+          </div>
+        </header>
+
+        <div className={`stage-view stage-${view}`}>
+          <div className="stage-spot" aria-hidden="true" />
+          {figure}
         </div>
-        <button type="button" className="stage-mini" onClick={() => setView(view === "face" ? "body" : "face")}
-          aria-label={view === "face" ? "Show full body view" : "Show face view"}>
-          {mini}
-          <span className="stage-mini-label">{view === "face" ? "Body" : "Face"}</span>
-        </button>
+        <span className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></span>
+        {view === "body" && <p className="body-hint">Select a body area to examine. Ask for consent first.</p>}
+
+        <footer className="monitor">
+          <div className={`monitor-live ${connected ? "on" : ""}`}>
+            <svg className="ecg" viewBox="0 0 120 24" aria-hidden="true">
+              {connected ? <path d="M0 13H40L44 13L47 6L51 19L55 2L59 22L62 13H120" /> : <path d="M0 13H120" />}
+            </svg>
+            <span className="mono">{connected ? "Live" : ended ? "Ended" : "Paused"}</span>
+          </div>
+          <div className={`monitor-cell emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
+            <span className="monitor-label mono">Mood</span>
+            <strong><span className="emotion-dot" aria-hidden="true" />{emotion ? EMOTION_LABELS[emotion] : "Assessing"}</strong>
+          </div>
+          <div className="monitor-cell monitor-time">
+            <span className="monitor-label mono">Time</span>
+            <strong className={`mono ${elapsed > TARGET_SECONDS ? "over" : ""}`}>
+              {formatDuration(elapsed)}<span className="muted"> / {formatDuration(TARGET_SECONDS)}</span>
+            </strong>
+            <span className="meter" aria-hidden="true"><i style={{ width: `${progress * 100}%` }} /></span>
+          </div>
+        </footer>
         {finding && <DiagnosticGallery key={finding.id} event={finding} onClose={() => setFinding(null)} />}
       </section>
 
       <section className="chat" aria-label="Conversation">
         <header className="chat-head">
-          <div>
-            <a className="back" href={paths.home}>← Sessions</a>
+          <div className="chat-title">
+            <a className="back" href={paths.home}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>Sessions
+            </a>
+            <h2>{consultation.title}</h2>
+            {consultation.doctor && <p className="meta">{consultation.doctor}</p>}
           </div>
           <StatusBadge status={consultation.status} />
         </header>
@@ -227,31 +269,32 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         <div className="chat-log" role="log" aria-live="polite" aria-label="Transcript">
           {entries.length === 0 && (
             <div className="chat-empty">
-              <p>Start the conversation and greet {firstName}.</p>
+              <span className="chat-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" /></svg>
+              </span>
+              <p><strong>Start the conversation and greet {firstName}.</strong></p>
               <p className="muted">Speak English. You can interrupt the patient at any time.</p>
             </div>
           )}
           {entries.map((entry) => isDiagnostic(entry) ? (
             <DiagnosticCard key={entry.key} event={entry} onOpen={setFinding} />
           ) : "emotion" in entry ? (
-            <p key={entry.key} className="emotion-notice">Emotion aktualisiert: {EMOTION_LABELS[entry.emotion]}</p>
+            <p key={entry.key} className={`emotion-notice emotion-${entry.emotion}`}>
+              <span className="emotion-dot" aria-hidden="true" />Mood changed to {EMOTION_LABELS[entry.emotion].toLowerCase()}
+            </p>
           ) : (
             <article key={entry.key} className={`bubble ${entry.role === "user" ? "doctor" : "patient"}`}>
               <span className="bubble-who">{entry.role === "user" ? "You" : firstName}</span>
-              <p>{entry.text || "…"}</p>
+              {cleanSpeech(entry.text)
+                ? <p>{cleanSpeech(entry.text)}</p>
+                : <span className="typing" aria-label="Speaking"><i /><i /><i /></span>}
               {entry.interrupted && <span className="bubble-note">Interrupted</span>}
             </article>
           ))}
           <div ref={end} />
         </div>
 
-        {patientLeft !== null && (
-          <p className="banner error" role="status">
-            {firstName} has left the consultation{patientLeft ? `: ${patientLeft}` : "."} The conversation is over.
-          </p>
-        )}
-
-        {error && (
+        {error && !ended && (
           <p className="banner error" role="alert">
             {error}
             {missingKey && <button type="button" className="link-button" onClick={onOpenSettings}>Open settings</button>}
@@ -260,7 +303,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
 
         <footer className="chat-foot">
           <div className="voice-row">
-            <button type="button" className={`mic ${connected ? "on" : ""}`} disabled={leaving || status === "stopping" || patientLeft !== null}
+            <button type="button" className={`mic ${connected ? "on" : ""}`} disabled={leaving || status === "stopping" || ended}
               onClick={() => (running ? client.current?.stop() : start())}
               aria-label={running ? "Pause conversation" : "Start conversation"}>
               {running
@@ -268,10 +311,8 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
                 : <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" /><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2" /></svg>}
             </button>
             <div className="voice-status">
-              <strong>{status === "idle" ? (entries.length ? "Resume conversation" : "Start conversation") : voiceLabel[status]}</strong>
-              <span className={`timer mono ${elapsed > TARGET_SECONDS ? "over" : ""}`}>
-                {formatDuration(elapsed)} / {formatDuration(TARGET_SECONDS)}
-              </span>
+              <strong>{ended ? "Conversation ended" : status === "idle" ? (entries.length ? "Resume conversation" : "Start conversation") : voiceLabel[status]}</strong>
+              <span className="muted">{connected ? "Speak naturally, the patient is listening" : "Microphone is off"}</span>
             </div>
           </div>
           {confirmFinish ? (
@@ -279,18 +320,50 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
               <span>End the conversation and write your diagnosis?</span>
               <button type="button" className="button ghost" disabled={leaving} onClick={() => setConfirmFinish(false)}>Cancel</button>
               <button type="button" className="button primary" disabled={leaving} onClick={() => void finish()}>
-                {leaving ? "Finishing …" : "Finish session"}
+                {leaving ? "Finishing" : "Finish session"}
               </button>
             </div>
           ) : (
             <div className="actions">
-              <button type="button" className="button ghost" disabled={leaving || performing} onClick={() => void continueLater()}>Continue later</button>
+              <button type="button" className="button ghost" disabled={leaving || performing || ended} onClick={() => void continueLater()}>Continue later</button>
               <button type="button" className="button primary" disabled={leaving || performing} onClick={() => setConfirmFinish(true)}>Finish session</button>
             </div>
           )}
         </footer>
         <audio ref={audio} autoPlay hidden />
       </section>
+
+      {ended && <PatientLeftDialog name={firstName} reason={patientLeft ?? ""} ending={status !== "idle"} busy={leaving}
+        error={error} onContinue={() => void finish()} />}
     </div>
+  );
+}
+
+/** Shown when the patient walks out; the only way forward is the diagnosis. */
+function PatientLeftDialog({ name, reason, ending, busy, error, onContinue }: {
+  name: string; reason: string; ending: boolean; busy: boolean; error: string; onContinue: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
+  const why = cleanSpeech(reason);
+  return (
+    <dialog ref={dialog} className="dialog alert-dialog" aria-labelledby="patient-left-title" onCancel={(e) => e.preventDefault()}>
+      <div className="alert-body">
+        <span className="alert-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M14 4H6v16h8M10 12h10M16 8l4 4-4 4" /></svg>
+        </span>
+        <h2 id="patient-left-title">{name} has left the consultation</h2>
+        <p>{name} was upset by how the conversation went and walked out. This session cannot be resumed.</p>
+        {why && <p className="alert-reason"><span className="mono">Reason</span>{why}</p>}
+        <p className="muted">You can still write down your diagnosis and next steps based on what you have learned so far.</p>
+        {error && <p className="banner error" role="alert">{error}</p>}
+        <button type="button" className="button primary block" disabled={ending || busy} onClick={onContinue}>
+          {ending ? "Ending the call" : busy ? "Opening diagnosis" : "Continue to diagnosis"}
+        </button>
+      </div>
+    </dialog>
   );
 }

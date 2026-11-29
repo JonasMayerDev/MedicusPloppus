@@ -54,8 +54,8 @@ class ConsultationStoreTests(unittest.TestCase):
 
     def test_patient_leaving_is_recorded_once_and_still_allows_finishing(self):
         id = self.consultation["id"]
-        left = self.store.patient_left(id, "  Fühlt sich   beleidigt ", "v1:call1")
-        self.assertEqual(left["patient_left"]["reason"], "Fühlt sich beleidigt")
+        left = self.store.patient_left(id, "  Felt   insulted ", "v1:call1")
+        self.assertEqual(left["patient_left"]["reason"], "Felt insulted")
         again = self.store.patient_left(id, "other", "v1:call2")
         self.assertEqual(again["patient_left"]["request_id"], "v1:call1")
         self.store.merge_transcript(id, "v1", [entry("live-assistant-1", "assistant", "Auf Wiedersehen!")])
@@ -134,7 +134,7 @@ class ResumePromptTests(unittest.TestCase):
         self.assertEqual(len(personas()), len(files))
         mia = persona("mia-wagner")
         self.assertEqual((mia["name"], mia["age"]), ("Mia Wagner", 27))
-        self.assertTrue(persona_prompt("mia-wagner").startswith("# ROLLE"))
+        self.assertTrue(persona_prompt("mia-wagner").startswith("# ROLE"))
 
     def test_unknown_persona(self):
         with self.assertRaises(KeyError):

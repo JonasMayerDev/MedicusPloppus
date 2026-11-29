@@ -40,7 +40,7 @@ export default function DiagnosticGallery({ event, onClose, standalone = false }
         </nav>
         <p className="muted gallery-caption">{image.name}</p>
       </> : <p className="normal-finding" role="status">
-        {event.status === "normal" || event.status === "irrelevant" ? "Keine Auffälligkeiten" : event.message}
+        {event.status === "normal" || event.status === "irrelevant" ? "No abnormal findings" : event.message}
       </p>}
     </section>
   </div>;
