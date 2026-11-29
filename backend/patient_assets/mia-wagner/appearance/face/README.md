@@ -21,7 +21,7 @@ for regeneration and the `#/morph-preview` page for a manual comparison.
 
 | Display label | Saved image |
 | --- | --- |
-| Neutral (Grundzustand) | `neutral/face.png` (vorläufig eine Kopie von `hopeful`, bitte durch ein echtes neutrales Bild ersetzen) |
+| Neutral (Grundzustand) | `default/face.png` mit `default/mouth/open.png`; der alte unkalibrierte Platzhalter in `neutral/` wird bei vorhandenen Standard-Morph-Daten durch dieses vollständige Paar ersetzt. |
 | Freude | `happy/face.png` |
 | Trauer | `sad/face.png` |
 | Wut | `angry/face.png` |

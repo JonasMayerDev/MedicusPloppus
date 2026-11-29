@@ -92,7 +92,7 @@ follow-up does not erase a still-relevant feeling. A non-neutral result must
 have a reported choice probability of at least `min_emotion_probability: 0.65`;
 weaker or missing probabilities fall back to neutral. This score is a model
 estimate, not a guarantee of correct classification. The eight-second dwell time
-limits switches between expressive moods; a return to neutral is not delayed.
+limits switches between moods, including a return to neutral.
 Clear anger or pain can still interrupt that hold. Existing sessions need a new
 voice connection to receive the updated policy.
 

@@ -96,7 +96,7 @@ export class EmotionMonitor {
       if (emotion === this.emotion) return;
       // Hold a mood for a moment so the display does not flicker; anger and pain may always break through.
       const dwell = this.config.min_dwell_ms ?? 0;
-      if (emotion !== "neutral" && emotion !== "angry" && emotion !== "pain" && Date.now() - this.changedAt < dwell) {
+      if (emotion !== "angry" && emotion !== "pain" && Date.now() - this.changedAt < dwell) {
         this.lastInput = "";
         return;
       }

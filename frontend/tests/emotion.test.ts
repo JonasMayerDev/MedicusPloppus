@@ -81,15 +81,32 @@ test("Ambiguous emotions keep the default face; clear evidence still triggers an
   assert.equal(s.changes[0].emotion, "angry");
 });
 
-test("A calm return to neutral is not delayed by the expressive-mood hold timer", async () => {
+test("Returning to neutral respects the hold timer and retries unchanged input after it expires", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
   const s = setup("neutral", { min_emotion_probability: 0.8, min_dwell_ms: 8000 });
   s.text("That insult really upset me", "a1", "assistant");
   s.answer("angry", 0.95);
   await s.monitor.evaluate();
   s.text("Thank you for apologising. Let's carry on calmly.", "a1", "assistant");
   s.answer("neutral", 0.99);
+  now += 7999;
+  await s.monitor.evaluate();
+  assert.deepEqual(s.changes.map((event) => event.emotion), ["angry"]);
+  now += 1;
   await s.monitor.evaluate();
   assert.deepEqual(s.changes.map((event) => event.emotion), ["angry", "neutral"]);
+});
+
+test("Anger and pain can still interrupt the hold timer", async (t) => {
+  t.mock.method(Date, "now", () => 100000);
+  const s = setup("neutral", { min_dwell_ms: 8000 });
+  for (const emotion of ["happy", "angry", "pain"]) {
+    s.text(`Current feeling: ${emotion}`, "a1", "assistant");
+    s.answer(emotion);
+    await s.monitor.evaluate();
+  }
+  assert.deepEqual(s.changes.map((event) => event.emotion), ["happy", "angry", "pain"]);
 });
 
 test("Missing emotion probabilities conservatively retain the default when the evidence threshold is enabled", async () => {
