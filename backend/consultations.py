@@ -17,7 +17,7 @@ from uuid import uuid4
 from urllib.parse import quote
 
 from backend.voice.emotion import EMOTIONS
-from backend.diagnostics import ACTIONS, IRRELEVANT, image_files
+from backend.diagnostics import ACTIONS, NO_FINDINGS, image_files
 
 logger = logging.getLogger(__name__)
 
@@ -190,8 +190,8 @@ class ConsultationStore:
         else:
             files = image_files(consultation["persona_id"], action_id)
             images = [{"name": p.name, "url": f"/api/consultations/{id}/diagnostics/{event_id}/images/{quote(p.name, safe='')}"} for p in files]
-            event.update(status="completed" if images else "irrelevant", images=images,
-                         message=f"Performed: {action['label']}." if images else IRRELEVANT)
+            event.update(status="completed" if images else "normal", images=images,
+                         message=f"Performed: {action['label']}." if images else NO_FINDINGS)
         events.append(event)
         self._write(consultation)
         logger.info("consultation=%s diagnostic=%s status=%s event=%s", id, action_id, event["status"], event_id)

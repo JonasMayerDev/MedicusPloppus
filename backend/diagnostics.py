@@ -13,7 +13,7 @@ ACTIONS = {
     **{id: {"id": id, "label": label, "kind": "body"} for id, label in BODY_ACTIONS.items()},
     **{id: {"id": id, "label": label, "kind": "referral"} for id, label in REFERRAL_ACTIONS.items()},
 }
-IRRELEVANT = "dieses Diagnose tool wird nicht benötigt und hat nichts mit der Erkrankung zu tun"
+NO_FINDINGS = "Keine Auffälligkeiten"
 
 
 def image_files(persona_id, action_id):

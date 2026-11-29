@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.consultations import ConsultationError, ConsultationStore
-from backend.diagnostics import ACTIONS, IRRELEVANT, consent_tool, diagnostic_context, image_files
+from backend.diagnostics import ACTIONS, NO_FINDINGS, consent_tool, diagnostic_context, image_files
 from backend.voice.patient import persona as find_persona
 from backend.voice.providers.gpt_live import GPTLiveProvider
 from backend.voice.providers.openai import OpenAIProvider
@@ -82,12 +82,13 @@ class DiagnosticTests(DiagnosticFixture, unittest.TestCase):
         self.assertEqual([image["name"] for image in result["event"]["images"]], ["01 front.png", "02 side.jpg"])
         self.assertIn("01%20front.png", result["event"]["images"][0]["url"])
 
-    def test_zero_images_uses_the_requested_error_for_body_and_referral(self):
+    def test_zero_images_returns_normal_findings_for_body_and_referral(self):
         for action in ("left_hand", "ultrasound"):
             self.consent(action, request=f"grant-{action}")
             result = self.perform(action, request=f"perform-{action}")
-            self.assertEqual(result["event"]["status"], "irrelevant")
-            self.assertEqual(result["event"]["message"], IRRELEVANT)
+            self.assertEqual(result["event"]["status"], "normal")
+            self.assertEqual(result["event"]["message"], NO_FINDINGS)
+            self.assertEqual(result["event"]["message"], "Keine Auffälligkeiten")
             self.assertEqual(result["event"]["images"], [])
 
     def test_image_lookup_is_patient_specific_and_rejects_traversal_and_unsupported_files(self):

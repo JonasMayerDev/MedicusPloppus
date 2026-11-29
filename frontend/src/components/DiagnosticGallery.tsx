@@ -39,7 +39,9 @@ export default function DiagnosticGallery({ event, onClose, standalone = false }
           <button type="button" className="button ghost" disabled={count <= 1} onClick={() => step(1)}>Next →</button>
         </nav>
         <p className="muted gallery-caption">{image.name}</p>
-      </> : <p className="banner error" role="alert">{event.message}</p>}
+      </> : <p className="normal-finding" role="status">
+        {event.status === "normal" || event.status === "irrelevant" ? "Keine Auffälligkeiten" : event.message}
+      </p>}
     </section>
   </div>;
 }

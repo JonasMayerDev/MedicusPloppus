@@ -97,14 +97,14 @@ class SessionTests(unittest.TestCase):
         next_session = store.create("gpt_live", {})
         self.assertEqual(list(store.sessions), [next_session.id])
 
-    def test_all_four_emotions_are_stored_and_logged(self):
+    def test_all_supported_emotions_are_stored_and_logged(self):
         for sequence, emotion in enumerate(EMOTIONS, 1):
             with self.assertLogs("backend.voice.sessions", level="INFO") as log:
                 self.session.record([emotion_event(emotion, f"call{sequence}", sequence)])
             self.assertEqual(self.session.emotion, emotion)
             self.assertIn(f"emotion={emotion}", log.output[0])
             self.assertIn("model=gpt-6-luna", log.output[0])
-        self.assertEqual(len(self.session.emotion_events), 4)
+        self.assertEqual(len(self.session.emotion_events), len(EMOTIONS))
 
     def test_duplicate_decision_is_not_logged_or_applied_twice(self):
         event = emotion_event()

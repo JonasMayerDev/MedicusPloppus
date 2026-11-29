@@ -2,7 +2,7 @@
 
 import os
 
-EMOTIONS = ("sad", "angry", "happy", "dead")
+EMOTIONS = ("happy", "sad", "angry", "fearful", "skeptical", "hopeful", "pain", "nervous", "surprised", "disappointed", "dead")
 
 
 def decision_configuration(patient_text="", initial_emotion=None):
@@ -26,15 +26,26 @@ def decision_configuration(patient_text="", initial_emotion=None):
                 "Simulation events are factual evidence too: an examination attempted without "
                 "consent can cause discomfort, anger, fear or sadness even before speech changes. "
                 "Focus on the latest interaction; keep the previous emotion if nothing warrants "
-                "a change. Partial transcripts may be incomplete. Choose happy for calm, friendly "
-                "or neutral interactions when no distress is evident. Illness alone does not "
-                "imply sadness. Choose dead ONLY if the simulation explicitly establishes that "
+                "a change. Partial transcripts may be incomplete. Distinguish fear of a concrete "
+                "threat from general uncertainty/nervousness, sadness from disappointment in an "
+                "unmet expectation, skepticism from anger, and hopeful anticipation from present "
+                "joy or relief. Choose pain only for physical pain evident in the conversation, "
+                "not merely because the patient is ill. Illness alone does not imply sadness. "
+                "For calm, friendly interactions without distress, happy can be mild contentment. "
+                "Choose dead ONLY if the simulation explicitly establishes that "
                 "this patient has died, never for hypothetical death, quoted speech or insults."
             ),
             "choices": [
-                {"value": "sad", "description": "Worried, distressed, sad or discouraged."},
-                {"value": "angry", "description": "Frustrated, offended, irritated or feeling dismissed."},
-                {"value": "happy", "description": "Calm, friendly, reassured, relieved or happy."},
+                {"value": "happy", "description": "Freude: pleased, joyful, reassured, relieved or warmly content."},
+                {"value": "sad", "description": "Trauer: sad, grieving, emotionally hurt or sorrowful."},
+                {"value": "angry", "description": "Wut: frustrated, offended, irritated or feeling dismissed."},
+                {"value": "fearful", "description": "Angst: afraid of a concrete threat, procedure or possible outcome."},
+                {"value": "skeptical", "description": "Skeptisch: doubtful, questioning, unconvinced or distrustful of an explanation."},
+                {"value": "hopeful", "description": "Hoffnung: cautiously optimistic and anticipating improvement or help."},
+                {"value": "pain", "description": "Schmerzen: experiencing physical pain or bodily discomfort."},
+                {"value": "nervous", "description": "Unsicher/Nervös: uncertain, uneasy, apprehensive or socially tense without a concrete threat."},
+                {"value": "surprised", "description": "Überraschung: reacting to unexpected new information or an unexpected action."},
+                {"value": "disappointed", "description": "Enttäuscht: let down by an unmet expectation or unhelpful response."},
                 {"value": "dead", "description": "The simulated patient is explicitly established to have died."},
             ],
         },

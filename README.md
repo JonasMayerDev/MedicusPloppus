@@ -84,9 +84,10 @@ including previous conversation when resuming. Classification instructions ask
 for realistic reactions consistent with this person's personality, fears and
 medical situation, with proportionate changes and emotional continuity.
 
-Choices are `sad`, `angry`, `happy`, `dead`. With these four choices, `happy` also
-covers calm/neutral conversation; `dead` requires an explicitly established death
-in the simulation. Changes update the badge, the patient portrait's expression,
+Choices include Freude (`happy`), Trauer (`sad`), Wut (`angry`), Angst (`fearful`),
+Skeptisch (`skeptical`), Hoffnung (`hopeful`), Schmerzen (`pain`), Unsicher/Nervös
+(`nervous`), Überraschung (`surprised`) and Enttäuscht (`disappointed`). The legacy
+`dead` state requires an explicitly established death in the simulation. Changes update the badge, the patient portrait's expression,
 and add a small chat notice. They
 are forwarded as `emotion.updated` events and logged on INFO with session ID,
 decision ID, model and emotion. Repeated identical emotions do not spam the chat
@@ -100,6 +101,14 @@ Stop cancels polling and in-flight decisions immediately. Decision failures show
 an error and retry on a later tick without stopping voice audio. The key continues
 to be used only in direct OpenAI requests. A two-second interval is a polling
 cadence, not a guarantee of two-second latency or perfect emotion classification.
+
+Mia has ten generated expression variants at
+`backend/patient_assets/mia-wagner/appearance/face/{emotion}/face.png`. Each edit
+uses the same original portrait and transparent 1312×1199 framing. The frontend
+keeps original hair/clothing/outline pixels and masks in only the new facial
+expression; it holds the previous expression until its replacement loads.
+The full prompt set is recorded in the face folder README. Reload the page and
+start a new voice connection after updating the supported emotions.
 
 ## Training sessions
 
@@ -156,7 +165,7 @@ defines its own limits.
 Patient body/face portraits live separately from findings:
 `backend/patient_assets/{persona_id}/appearance/body/` for the full body,
 `appearance/face/default/` for the standard close-up, and `appearance/face/{emotion}/`
-for `sad`, `angry`, `happy`, `dead`. Put one transparent PNG/WebP in each desired
+for the supported emotion IDs above. Put one transparent PNG/WebP in each desired
 folder. A missing emotion image falls back to the standard face; if no image is
 available, the SVG drawing remains visible. See the
 [patient image guide](backend/patient_assets/README.md) for sizing and placement.
@@ -172,7 +181,7 @@ Switch the avatar to **Body** and click an area. Without consent, the examinatio
 is blocked and logged in chat; `session.instructions.append` steers Live to react
 to the attempted examination. Realtime receives the same context as a system
 conversation item. This incident also enters the independent emotion assessment,
-even if no new speech has been transcribed. **Überweisung durchführen** opens
+even if no new speech has been transcribed. **Diagnosetools** in the patient panel opens
 X-ray, ultrasound, MRI and blood test actions; each stays disabled until approved.
 The backend checks permission again before returning any finding.
 
@@ -185,8 +194,7 @@ backend/patient_assets/mia-wagner/diagnostics/xray/01_chest.png
 ```
 
 See [the asset folder guide](backend/patient_assets/README.md) for all action IDs
-and formats. Empty folders return “dieses Diagnose tool wird nicht benötigt und
-hat nichts mit der Erkrankung zu tun”. No example medical findings are invented.
+and formats. Empty folders return “Keine Auffälligkeiten”. No example medical findings are invented.
 Popups over the patient panel cycle through all views using buttons or arrow
 keys; Escape closes them. The chat includes a thumbnail and a button to reopen
 the finding. Permissions, attempts and image references persist with the
