@@ -160,7 +160,7 @@ Switch the avatar to **Body** and click an area. Without consent, the examinatio
 is blocked and logged in chat; `session.instructions.append` steers Live to react
 to the attempted examination. Realtime receives the same context as a system
 conversation item. This incident also enters the independent emotion assessment,
-even if no new speech has been transcribed. **Überweisung durchführen** opens
+even if no new speech has been transcribed. **Diagnosetools** in the patient panel opens
 X-ray, ultrasound, MRI and blood test actions; each stays disabled until approved.
 The backend checks permission again before returning any finding.
 
@@ -173,8 +173,7 @@ backend/patient_assets/mia-wagner/diagnostics/xray/01_chest.png
 ```
 
 See [the asset folder guide](backend/patient_assets/README.md) for all action IDs
-and formats. Empty folders return “dieses Diagnose tool wird nicht benötigt und
-hat nichts mit der Erkrankung zu tun”. No example medical findings are invented.
+and formats. Empty folders return “Keine Auffälligkeiten”. No example medical findings are invented.
 Popups over the patient panel cycle through all views using buttons or arrow
 keys; Escape closes them. The chat includes a thumbnail and a button to reopen
 the finding. Permissions, attempts and image references persist with the

@@ -88,7 +88,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     try {
       const update = await api.performDiagnostic(consultation.id, actionId, crypto.randomUUID());
       recordDiagnostic(update);
-      if (update.event.status === "completed" || update.event.status === "irrelevant") setFinding(update.event);
+      if (["completed", "normal", "irrelevant"].includes(update.event.status)) setFinding(update.event);
     } catch (e) { setError(e instanceof Error ? e.message : "The examination failed."); }
     finally { setPerforming(false); }
   }
@@ -178,13 +178,27 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
       <section className="stage" aria-label="Patient view">
         <div className="stage-top">
           <span className="stage-name">{consultation.persona_name}</span>
+        </div>
+        <div className="diagnostic-controls stage-referrals">
+          <button type="button" className="button ghost" aria-expanded={showReferrals} onClick={() => setShowReferrals((value) => !value)}>
+            Diagnosetools
+          </button>
+          {showReferrals && <div className="referral-list">
+            {diagnosticActions.filter((action) => action.kind === "referral").map((action) =>
+              <button key={action.id} type="button" className="button ghost"
+                disabled={!permissions[action.id] || performing || leaving}
+                title={permissions[action.id] ? `Perform ${action.label}` : "Ask the patient for permission first"}
+                onClick={() => void examine(action.id)}>{action.label}</button>)}
+          </div>}
+        </div>
+
+        <div className={`stage-main stage-${view}`}>{main}</div>
+        <div className="stage-status">
+          <div className={`emotion-badge emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
+            {emotion ? <><span aria-hidden="true">{EMOTION_ICONS[emotion]}</span> {emotion}</> : "Assessing emotion …"}
+          </div>
           <span className={`live-pill ${connected ? "on" : ""}`}>{connected ? "Live" : "Paused"}</span>
         </div>
-        <div className="stage-main">{main}</div>
-        <div className={`emotion-badge emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
-          {emotion ? <><span aria-hidden="true">{EMOTION_ICONS[emotion]}</span> {emotion}</> : "Assessing emotion …"}
-        </div>
-        {view === "body" && <p className="body-hint">Click a body area to examine it. Ask permission first.</p>}
         <button type="button" className="stage-mini" onClick={() => setView(view === "face" ? "body" : "face")}
           aria-label={view === "face" ? "Show full body view" : "Show face view"}>
           {mini}
@@ -197,8 +211,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         <header className="chat-head">
           <div>
             <a className="back" href={paths.home}>← Sessions</a>
-            <h1>{consultation.title}</h1>
-            <p className="meta">Patient {consultation.persona_name}{consultation.doctor && <> · {consultation.doctor}</>}</p>
           </div>
           <StatusBadge status={consultation.status} />
         </header>
@@ -232,18 +244,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         )}
 
         <footer className="chat-foot">
-          <div className="diagnostic-controls">
-            <button type="button" className="button ghost" aria-expanded={showReferrals} onClick={() => setShowReferrals((value) => !value)}>
-              Überweisung durchführen ▾
-            </button>
-            {showReferrals && <div className="referral-list">
-              {diagnosticActions.filter((action) => action.kind === "referral").map((action) =>
-                <button key={action.id} type="button" className="button ghost"
-                  disabled={!permissions[action.id] || performing || leaving}
-                  title={permissions[action.id] ? `Perform ${action.label}` : "Ask the patient for permission first"}
-                  onClick={() => void examine(action.id)}>{permissions[action.id] ? "✓ " : "🔒 "}{action.label}</button>)}
-            </div>}
-          </div>
           <div className="voice-row">
             <button type="button" className={`mic ${connected ? "on" : ""}`} disabled={leaving || status === "stopping"}
               onClick={() => (running ? client.current?.stop() : start())}
