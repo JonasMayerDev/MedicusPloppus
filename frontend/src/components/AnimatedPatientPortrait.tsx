@@ -49,8 +49,10 @@ export default function AnimatedPatientPortrait(props: Props) {
   }, [baseUrl, baseMeshUrl, contextVersion]);
 
   useEffect(() => {
-    const current = state.current;
-    if (!current) return;
+    const active = state.current;
+    if (!active) return;
+    // Typed copy: narrowing does not carry into the hoisted function below.
+    const current: NonNullable<typeof active> = active;
     let cancelled = false;
     async function target() {
       const [restImage, restMesh] = await Promise.all([loadPortrait(restUrl), loadMesh(restMeshUrl)]);

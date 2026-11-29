@@ -86,7 +86,7 @@ const DRAWING_TARGETS = BODY_TARGETS.map((target) => ({ id: target.id,
   path: `M${target.x - target.rx} ${target.y}a${target.rx} ${target.ry} 0 1 0 ${2 * target.rx} 0a${target.rx} ${target.ry} 0 1 0 ${-2 * target.rx} 0`,
 }));
 
-// Portrait photos are 1312×1199; the SVG uses that frame so the whole portrait always fits.
+// Portrait photos are 1312×1199; the full-body face overlay works in those pixel coordinates.
 const FACE_W = 1312;
 const FACE_H = 1199;
 // Inner-face region of the portrait (in portrait pixels) that changes between expressions.
@@ -163,28 +163,16 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
   );
 }
 
-<<<<<<< HEAD
-// The 320×360 drawing, scaled to the portrait frame and centred.
-const DRAWING_SCALE = FACE_H / 360;
-const DRAWING_TRANSFORM = `translate(${((FACE_W - 320 * DRAWING_SCALE) / 2).toFixed(1)},0) scale(${DRAWING_SCALE.toFixed(4)})`;
-
-export function FaceFigure({ talking = false, emotion = null, appearance, personaId }: {
-  talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance; personaId?: string;
-=======
 export function FaceFigure({ talking = false, emotion = null, appearance, personaId, morphDuration = 700, closeUp = false,
   speechOpening, speechActive = false }: {
   talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance; personaId?: string; morphDuration?: number; closeUp?: boolean;
   speechOpening?: RefObject<number>; speechActive?: boolean;
->>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
 }) {
   const emotionalImage = emotion ? appearance?.emotions[emotion] : undefined;
   const image = useAppearanceImage([emotionalImage, appearance?.face]);
   const original = useAppearanceImage([appearance?.face]);
-<<<<<<< HEAD
-=======
   const [shownExpression, setShownExpression] = useState<string>();
   const [morphReady, setMorphReady] = useState(false);
->>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
   const maskId = `expression-${useId().replaceAll(":", "")}`;
   const blendExpression = personaId === "mia-wagner" && image.url === emotionalImage && !!image.url && !!original.url;
   const morphUrl = image.url === original.url ? appearance?.morphs?.face : emotion ? appearance?.morphs?.[emotion] : undefined;
@@ -192,13 +180,7 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
   const speechKey = emotion && image.url === emotionalImage ? emotion : "face";
   const speech = emotion === "dead" ? undefined : appearance?.speech?.[speechKey];
   const description = image.url && image.url === emotionalImage ? `Portrait of the patient: ${emotion}` : "Standard portrait of the patient";
-  const photo = { width: FACE_W, height: FACE_H, preserveAspectRatio: "xMidYMax meet" };
   return (
-<<<<<<< HEAD
-    <svg className="figure face-figure" viewBox={`0 0 ${FACE_W} ${FACE_H}`} preserveAspectRatio="xMidYMax meet" role="img" aria-label={description}>
-      {blendExpression && <ExpressionMask id={maskId} />}
-      <g className="patient-art">
-=======
     <svg className="figure face-figure" viewBox={closeUp && image.url ? "60 92 216 172" : "0 0 320 360"}
       preserveAspectRatio={closeUp ? "xMidYMid meet" : "xMidYMax meet"} role="img" aria-label={description}>
       {blendExpression && <defs>
@@ -211,11 +193,14 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
         </mask>
       </defs>}
       <g className="patient-art" visibility={canMorph && morphReady ? "hidden" : undefined}>
->>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
       {blendExpression ? <>
-        <image href={original.url} {...photo} onError={original.onError} />
-        <ExpressionLayers url={image.url!} maskId={maskId} onError={image.onError} />
-      </> : image.url ? <image key={image.url} href={image.url} {...photo} onError={image.onError} /> : <g transform={DRAWING_TRANSFORM}>
+        <image href={original.url} width="320" height="360" preserveAspectRatio="xMidYMax meet" onError={original.onError} />
+        {shownExpression && shownExpression !== image.url && <image href={shownExpression} width="320" height="360"
+          preserveAspectRatio="xMidYMax meet" mask={`url(#${maskId})`} />}
+        <image key={image.url} href={image.url} width="320" height="360" preserveAspectRatio="xMidYMax meet"
+          mask={`url(#${maskId})`} opacity={shownExpression === image.url ? 1 : 0}
+          onLoad={() => setShownExpression(image.url)} onError={image.onError} />
+      </> : image.url ? <image key={image.url} href={image.url} x="0" y="0" width="320" height="360" preserveAspectRatio="xMidYMax meet" onError={image.onError} /> : <>
       <path className="skin" d="M36 360 C46 306 96 284 132 276 L188 276 C224 284 274 306 284 360 Z" />
       <path className="skin" d="M134 222 L131 276 C146 292 174 292 189 276 L186 222 Z" />
       <path className="skin" d="M106 128 C95 122 90 140 97 154 C100 160 106 161 109 158" />
@@ -229,7 +214,7 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
       {talking && emotion !== "dead"
         ? <ellipse className="mouth talking" cx="160" cy="199" rx="11" ry="5" />
         : <path className="line" d="M146 198 Q160 204 174 198" />}
-      </g>}
+      </>}
       </g>
       {image.url && original.url && appearance?.morphs?.face && morphUrl && (speechOpening
         ? <AnimatedPatientPortrait baseUrl={original.url} baseMeshUrl={appearance.morphs.face}

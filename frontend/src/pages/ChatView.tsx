@@ -175,10 +175,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
       if (client.current !== voice) return;
       setEmotion(event.emotion);
       setLive((previous) => [...previous, { key: `${index}:emotion:${event.decision_id}`, emotion: event.emotion, created_at: Date.now() / 1000 }]);
-<<<<<<< HEAD
-    }, (update) => { if (client.current === voice) recordDiagnostic(update); },
-    (reason) => { if (client.current === voice) setPatientLeft(reason); }, () => permissionsRef.current);
-=======
     }, (update) => { if (client.current === voice) recordDiagnostic(update); }, (stream) => {
       if (client.current !== voice) return;
       if (!stream) { stopPatientMouth(); return; }
@@ -187,8 +183,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         mouthDriver.current?.attachStream(stream);
         setPatientAudioActive(!!mouthDriver.current);
       } catch { stopPatientMouth(); }
-    });
->>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
+    }, (reason) => { if (client.current === voice) setPatientLeft(reason); }, () => permissionsRef.current);
     client.current = voice;
     void voice.start(key, consultation.id);
   }
@@ -225,22 +220,18 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }
   }
 
-<<<<<<< HEAD
   const figure = view === "face"
-    ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
+    ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
+      speechOpening={patientOpening} speechActive={patientAudioActive} />
     : <BodyFigure emotion={emotion} onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving}
       appearance={consultation.appearance} personaId={consultation.persona_id} />;
+  const mini = view === "face"
+    ? <BodyFigure emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
+    : <FaceFigure closeUp talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
+      speechOpening={patientOpening} speechActive={patientAudioActive} />;
   const persona = consultation.persona;
   const referrals = diagnosticActions.filter((action) => action.kind === "referral");
   const ended = patientLeft !== null;
-=======
-  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
-    speechOpening={patientOpening} speechActive={patientAudioActive} />
-    : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving} appearance={consultation.appearance} personaId={consultation.persona_id} />;
-  const mini = view === "face" ? <BodyFigure appearance={consultation.appearance} personaId={consultation.persona_id} />
-    : <FaceFigure closeUp talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
-      speechOpening={patientOpening} speechActive={patientAudioActive} />;
->>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
 
   return (
     <div className="consult">
@@ -284,16 +275,12 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
           <div className="stage-spot" aria-hidden="true" />
           {figure}
         </div>
-<<<<<<< HEAD
         <span className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></span>
         {view === "body" && <p className="body-hint">Select a body area to examine. Ask for consent first.</p>}
-
-=======
         <PatientPreview face={view === "body"} onSwitch={() => setView(view === "face" ? "body" : "face")}
           label={view === "face" ? "Show full body view" : "Show face view"}>
           {mini}
         </PatientPreview>
->>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
         {finding && <DiagnosticGallery key={finding.id} event={finding} onClose={() => setFinding(null)} />}
       </section>
 

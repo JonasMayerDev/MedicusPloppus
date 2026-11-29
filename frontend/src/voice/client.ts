@@ -51,12 +51,9 @@ export class VoiceClient {
     private readonly audio: HTMLAudioElement,
     private readonly onEmotionChanged: (event: EmotionDecisionEvent) => void = () => {},
     private readonly onDiagnostic: (update: DiagnosticUpdate) => void = () => {},
-<<<<<<< HEAD
+    private readonly onPatientAudio: (stream: MediaStream | null) => void = () => {},
     private readonly onPatientLeft: (reason: string) => void = () => {},
     private readonly permissions: () => Record<string, boolean> = () => ({}),
-=======
-    private readonly onPatientAudio: (stream: MediaStream | null) => void = () => {},
->>>>>>> 3ac20d1a4d3c32784ccec077ba8b18bc4f4fae1f
   ) {}
 
   async start(apiKey: string, consultationId?: string): Promise<void> {
