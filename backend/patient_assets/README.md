@@ -26,8 +26,10 @@ mia-wagner/
 The face uses the current emotion's image, then falls back to `face/default/`.
 Mia's ten generated variants are present at `{emotion}/face.png`; see
 [mapping and exact generation prompts](mia-wagner/appearance/face/README.md).
-Her UI layers only the expression region over the default image, keeping all
-hair, clothing and transparent silhouette pixels stable during switches.
+Her UI layers only the expression region over the default image. Where matching
+precomputed morph metadata is available, expression changes use a 700 ms WebGL
+mesh morph. Hair, clothing and the transparent silhouette outside the face stay
+anchored to the default portrait.
 Missing or failed default images fall back to the standard SVG drawing. Missing
 body images fall back to the body drawing. Transparency and aspect ratio are
 preserved; no white silhouette is drawn behind a supplied image. These images
@@ -49,6 +51,39 @@ One image per directory is intended; if several are present the first filename
 in alphabetical order is used. Add or replace files, then reload the page to
 refresh the available image URLs. Body/face images are public patient portraits,
 separate from diagnostic findings that require a recorded examination.
+
+### Precomputed emotion morphs
+
+Each reviewed Mia face has a `face.png.morph.json` beside its image. These small
+files contain 143 corresponding, manually calibrated landmarks, a shared mesh of
+260 triangles, a feathered expression mask, and the source image's SHA-256. They
+are tracked in Git; the portraits themselves remain local and ignored.
+
+The backend only advertises sidecars whose fingerprint matches the current
+image. A replaced portrait therefore falls back to ordinary image display until
+its landmarks are reviewed and regenerated. Invalid/missing metadata or unavailable
+WebGL also falls back to the existing portrait display. Reduced-motion preferences
+disable the animated transition. There is no inference, external CDN, model
+download, or new runtime dependency.
+
+Rebuild the reviewed Mia meshes from the project root:
+
+```bash
+python3 scripts/precompute_face_morph.py
+```
+
+The script uses only Python's standard library. Its annotations refer specifically
+to the existing 1312×1199 images, not to arbitrary replacement photos. For changed
+portraits, update and visually review `ANNOTATIONS` first; regenerating unchanged
+coordinates does not detect new facial features. The script validates the common
+topology before writing metadata. The tests additionally check every emotion pair
+for triangle foldovers throughout the continuous transition.
+
+Open **`#/morph-preview`** in the app to choose emotions without starting a voice
+session. The preview supports automatic cycling and transition durations from
+0 to 1600 ms. The same renderer is used in consultations. An interrupted transition
+continues from a snapshot of the current image and mesh; rendering stops at rest.
+This prototype morphs expressions only; it does not yet animate speech.
 
 ## Examination images
 

@@ -1,6 +1,9 @@
 """Public patient portraits and shared image-folder lookup."""
 
 import os
+import hashlib
+import json
+from functools import lru_cache
 from pathlib import Path
 
 from backend.voice.emotion import EMOTIONS
@@ -36,9 +39,44 @@ def appearance_image(persona_id, view):
     return next(iter(patient_images(persona_id, *APPEARANCE_FOLDERS[view])), None)
 
 
+@lru_cache(maxsize=64)
+def _verified_morph(image, image_stamp, sidecar, sidecar_stamp):
+    """Stat keys invalidate the cache when either the image or annotations change."""
+    try:
+        data = json.loads(sidecar.read_text())
+        if (data.get("version") == 1 and data.get("image") == image.name
+                and data.get("sha256") == hashlib.sha256(image.read_bytes()).hexdigest()):
+            return sidecar
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def appearance_morph(persona_id, view):
+    image = appearance_image(persona_id, view)
+    if image is None or view == "body":
+        return None
+    sidecar = image.with_suffix(image.suffix + ".morph.json")
+    if sidecar.is_symlink() or not sidecar.is_file():
+        return None
+    try:
+        return _verified_morph(image, (image.stat().st_mtime_ns, image.stat().st_size),
+                               sidecar, (sidecar.stat().st_mtime_ns, sidecar.stat().st_size))
+    except OSError:
+        return None
+
+
 def patient_appearance(persona_id):
     def url(view):
         image = appearance_image(persona_id, view)
         return f"/api/personas/{persona_id}/appearance/{view}?v={image.stat().st_mtime_ns}" if image else None
-    return {"body": url("body"), "face": url("face"),
-            "emotions": {emotion: url(emotion) for emotion in EMOTIONS}}
+    appearance = {"body": url("body"), "face": url("face"),
+                  "emotions": {emotion: url(emotion) for emotion in EMOTIONS}}
+    morphs = {}
+    for view in ("face", *EMOTIONS):
+        sidecar = appearance_morph(persona_id, view)
+        if sidecar:
+            morphs[view] = f"/api/personas/{persona_id}/appearance/{view}/morph?v={sidecar.stat().st_mtime_ns}"
+    if morphs:
+        appearance["morphs"] = morphs
+    return appearance

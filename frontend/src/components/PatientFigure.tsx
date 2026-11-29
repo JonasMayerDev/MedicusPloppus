@@ -2,6 +2,7 @@
 import { useId, useState } from "react";
 import type { PatientAppearance } from "../api";
 import type { Emotion } from "../voice/protocol";
+import { MorphPortrait } from "./MorphPortrait";
 
 function useAppearanceImage(candidates: (string | null | undefined)[]) {
   const [failed, setFailed] = useState<string[]>([]);
@@ -119,18 +120,22 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
   );
 }
 
-export function FaceFigure({ talking = false, emotion = null, appearance, personaId }: {
-  talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance; personaId?: string;
+export function FaceFigure({ talking = false, emotion = null, appearance, personaId, morphDuration = 700, closeUp = false }: {
+  talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance; personaId?: string; morphDuration?: number; closeUp?: boolean;
 }) {
   const emotionalImage = emotion ? appearance?.emotions[emotion] : undefined;
   const image = useAppearanceImage([emotionalImage, appearance?.face]);
   const original = useAppearanceImage([appearance?.face]);
   const [shownExpression, setShownExpression] = useState<string>();
+  const [morphReady, setMorphReady] = useState(false);
   const maskId = `expression-${useId().replaceAll(":", "")}`;
   const blendExpression = personaId === "mia-wagner" && image.url === emotionalImage && !!image.url && !!original.url;
+  const morphUrl = image.url === original.url ? appearance?.morphs?.face : emotion ? appearance?.morphs?.[emotion] : undefined;
+  const canMorph = !!(image.url && original.url && appearance?.morphs?.face && morphUrl);
   const description = image.url && image.url === emotionalImage ? `Portrait of the patient: ${emotion}` : "Standard portrait of the patient";
   return (
-    <svg className="figure face-figure" viewBox="0 0 320 360" preserveAspectRatio="xMidYMax meet" role="img" aria-label={description}>
+    <svg className="figure face-figure" viewBox={closeUp && image.url ? "60 92 216 172" : "0 0 320 360"}
+      preserveAspectRatio={closeUp ? "xMidYMid meet" : "xMidYMax meet"} role="img" aria-label={description}>
       {blendExpression && <defs>
         <filter id={`${maskId}-soft`}><feGaussianBlur stdDeviation="7" /></filter>
         <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="360">
@@ -140,7 +145,7 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
           </svg>
         </mask>
       </defs>}
-      <g className="patient-art">
+      <g className="patient-art" visibility={canMorph && morphReady ? "hidden" : undefined}>
       {blendExpression ? <>
         <image href={original.url} width="320" height="360" preserveAspectRatio="xMidYMax meet" onError={original.onError} />
         {shownExpression && shownExpression !== image.url && <image href={shownExpression} width="320" height="360"
@@ -164,6 +169,9 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
         : <path className="line" d="M146 198 Q160 204 174 198" />}
       </>}
       </g>
+      {image.url && original.url && appearance?.morphs?.face && morphUrl && <MorphPortrait
+        baseUrl={original.url} baseMeshUrl={appearance.morphs.face} imageUrl={image.url} meshUrl={morphUrl}
+        duration={morphDuration} onReady={setMorphReady} />}
     </svg>
   );
 }

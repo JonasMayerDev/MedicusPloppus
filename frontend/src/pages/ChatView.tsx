@@ -5,6 +5,7 @@ import { BodyFigure, FaceFigure } from "../components/PatientFigure";
 import StatusBadge from "../components/StatusBadge";
 import DiagnosticCard from "../components/DiagnosticCard";
 import DiagnosticGallery from "../components/DiagnosticGallery";
+import PatientPreview from "../components/PatientPreview";
 import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "../diagnostics";
 import { formatDuration } from "../format";
 import { navigate, paths } from "../router";
@@ -171,7 +172,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
     : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving} appearance={consultation.appearance} personaId={consultation.persona_id} />;
   const mini = view === "face" ? <BodyFigure appearance={consultation.appearance} personaId={consultation.persona_id} />
-    : <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />;
+    : <FaceFigure closeUp talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />;
 
   return (
     <div className="consult">
@@ -199,11 +200,10 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
           </div>
           <span className={`live-pill ${connected ? "on" : ""}`}>{connected ? "Live" : "Paused"}</span>
         </div>
-        <button type="button" className="stage-mini" onClick={() => setView(view === "face" ? "body" : "face")}
-          aria-label={view === "face" ? "Show full body view" : "Show face view"}>
+        <PatientPreview face={view === "body"} onSwitch={() => setView(view === "face" ? "body" : "face")}
+          label={view === "face" ? "Show full body view" : "Show face view"}>
           {mini}
-          <span className="stage-mini-label">{view === "face" ? "Body" : "Face"}</span>
-        </button>
+        </PatientPreview>
         {finding && <DiagnosticGallery key={finding.id} event={finding} onClose={() => setFinding(null)} />}
       </section>
 

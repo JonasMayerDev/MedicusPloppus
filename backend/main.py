@@ -14,7 +14,7 @@ from backend.voice.providers.factory import create_provider
 from backend.voice.emotion import decision_configuration
 from backend.voice.sessions import SessionStore
 from backend.diagnostics import ACTIONS, diagnostic_context, image_files
-from backend.patient_images import appearance_image, patient_appearance
+from backend.patient_images import appearance_image, appearance_morph, patient_appearance
 
 load_dotenv(Path(__file__).with_name(".env"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -102,6 +102,17 @@ async def patient_portrait(id: str, view: str):
     if image is None:
         raise HTTPException(404, "No patient portrait configured")
     return FileResponse(image, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/api/personas/{id}/appearance/{view}/morph")
+async def patient_portrait_morph(id: str, view: str):
+    if find_persona(id) is None:
+        raise HTTPException(404, "Unknown patient")
+    metadata = appearance_morph(id, view)
+    if metadata is None:
+        raise HTTPException(404, "No matching portrait morph metadata")
+    return FileResponse(metadata, media_type="application/json",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/api/consultations")

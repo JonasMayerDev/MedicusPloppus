@@ -6,6 +6,11 @@ The application keeps the original hair, clothing, outline and framing, and over
 
 All images remain ignored by Git. `dead` is retained as a legacy supported state; this set contains the ten requested living expressions.
 
+The adjacent `face.png.morph.json` files add matching, manually reviewed landmarks
+and a shared triangle mesh for animated expression transitions. The backend checks
+each image fingerprint before serving its metadata. See the [image guide](../../../README.md#precomputed-emotion-morphs)
+for regeneration and the `#/morph-preview` page for a manual comparison.
+
 | Display label | Saved image |
 | --- | --- |
 | Freude | `happy/face.png` |
