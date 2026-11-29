@@ -529,6 +529,43 @@ h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.
 .eval-timeline .exam-denied { stroke: var(--danger); }
 .eval-timeline .mood-seg { fill: var(--emo); opacity: 0.85; }
 .eval-timeline .mood-text { font-size: 11px; font-weight: 500; fill: #fff; pointer-events: none; }
+.eval-timeline-wrap { position: relative; }
+.eval-timeline g[tabindex] { cursor: pointer; outline: none; }
+.eval-timeline .hit { fill: transparent; }
+.eval-timeline .guide { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 3; pointer-events: none; }
+.eval-timeline .marker { transition: transform 0.12s; transform-box: fill-box; transform-origin: center; }
+.eval-timeline .marker-hit.active .marker.key, .eval-timeline .marker-hit:focus-visible .marker.key { fill: var(--accent); }
+.eval-timeline .marker-hit.active .marker, .eval-timeline .marker-hit:focus-visible .marker { transform: scale(1.45); }
+.eval-timeline .marker-hit.side.active .marker { transform: rotate(45deg) scale(1.45); }
+.eval-timeline .exam-flag { fill: var(--slate); }
+.eval-timeline .exam-flag.exam-denied { fill: var(--danger); }
+.eval-timeline .exam-hit.active .exam { stroke-width: 2; stroke-dasharray: none; }
+.eval-timeline .mood-hit.active .mood-seg, .eval-timeline .mood-hit:focus-visible .mood-seg { opacity: 1; stroke: var(--ink); stroke-width: 1.5; }
+.tl-card {
+  position: absolute; z-index: 5; width: 260px; max-width: calc(100vw - 48px); padding: 12px 14px; pointer-events: none;
+  display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--accent);
+  border-radius: 10px; box-shadow: 0 12px 32px rgb(15 29 42 / 0.18); animation: tl-in 0.12s ease-out;
+}
+.tl-card.side { border-top-color: var(--amber); }
+.tl-card.exam { border-top-color: var(--slate); }
+.tl-card.danger { border-top-color: var(--danger); }
+.tl-card.mood { border-top-color: var(--emo); }
+@keyframes tl-in { from { opacity: 0; } }
+.tl-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tl-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font-family: var(--mono);
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent-soft); color: var(--accent);
+}
+.tl-badge.side { background: var(--amber-soft); color: var(--amber); }
+.tl-badge.exam { background: var(--slate-soft); color: var(--slate); }
+.tl-badge.danger { background: var(--danger-soft); color: var(--danger); }
+.tl-badge.mood { background: var(--surface-2); color: var(--ink-2); }
+.tl-time { font-size: 12px; color: var(--ink-3); }
+.tl-title { font-size: 15px; font-weight: 600; line-height: 1.3; }
+.tl-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.tl-facts dt { font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.tl-facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; }
+.tl-note { font-size: 12.5px; color: var(--ink-3); }
 .eval-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .eval-table th { text-align: left; font-size: 11px; font-weight: 500; color: var(--ink-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .eval-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
