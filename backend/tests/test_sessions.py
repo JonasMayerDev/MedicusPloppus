@@ -198,6 +198,13 @@ class ConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, {"OPENAI_EMOTION_MODEL": "custom-decision-model"}, clear=True):
             self.assertEqual(decision_configuration()["model"], "custom-decision-model")
 
+    def test_emotions_start_neutral_and_require_clear_evidence(self):
+        config = decision_configuration("Patient")
+        self.assertEqual(config["initial_emotion"], "neutral")
+        self.assertEqual(config["min_emotion_probability"], 0.65)
+        self.assertIn("neutral", [choice["value"] for choice in config["question"]["choices"]])
+        self.assertEqual(decision_configuration("Patient", "sad")["initial_emotion"], "sad")
+
     def test_emotion_assessment_receives_patient_text_and_previous_emotion(self):
         config = decision_configuration("A reserved patient afraid of hospitals", "sad")
         self.assertEqual(config["patient_text"], "A reserved patient afraid of hospitals")

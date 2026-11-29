@@ -84,7 +84,10 @@ session. The preview supports automatic cycling and transition durations from
 0 to 1600 ms. The same renderer is used in consultations. An interrupted transition
 continues from a snapshot of the current image and mesh; rendering stops at rest.
 Regular consultations now combine expression morphing with speech animation in
-the main face view and the draggable face inset. Only the remote patient WebRTC
+the portrait view and Mia's registered full-body face overlay. The full-body
+overlay reuses `FaceFigure`, preserving the same emotion transitions and speech
+inputs, and is clipped to the inner face; the body image and examination targets
+keep their existing registration. Only the remote patient WebRTC
 stream is analyzed; microphone acquisition, user speech events and transcripts
 do not drive the mouth. Stop, muted/paused/blocked playback and silence return
 the face to its resting expression. The `dead` state never animates speech.

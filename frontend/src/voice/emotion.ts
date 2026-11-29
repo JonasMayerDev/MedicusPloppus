@@ -29,7 +29,7 @@ export class EmotionMonitor {
     private readonly onError: (message: string) => void,
     private readonly simulationEvents: () => string[] = () => [],
     private readonly onConsent: (actionId: string) => void = () => {},
-  ) { this.emotion = config.initial_emotion; }
+  ) { this.emotion = config.initial_emotion ?? "neutral"; }
 
   start(): void {
     if (this.active || !this.apiKey) return;
@@ -86,11 +86,17 @@ export class EmotionMonitor {
           && this.config.consent_question?.choices.some((choice) => choice.value === consent.choice)) {
         this.onConsent(consent.choice);
       }
-      const emotion = answer.choice as Emotion;
+      const probabilities: unknown[] = Array.isArray(answer.probabilities) ? answer.probabilities : [];
+      const selected = probabilities.find((entry) => isRecord(entry) && entry.value === answer.choice);
+      const probability = isRecord(selected) && typeof selected.probability === "number"
+        && Number.isFinite(selected.probability) && selected.probability >= 0 && selected.probability <= 1 ? selected.probability : 0;
+      const threshold = this.config.min_emotion_probability ?? 0;
+      // Ambiguous classifications rest on the default portrait instead of inventing a mood.
+      const emotion: Emotion = answer.choice !== "neutral" && probability < threshold ? "neutral" : answer.choice as Emotion;
       if (emotion === this.emotion) return;
       // Hold a mood for a moment so the display does not flicker; anger and pain may always break through.
       const dwell = this.config.min_dwell_ms ?? 0;
-      if (emotion !== "angry" && emotion !== "pain" && Date.now() - this.changedAt < dwell) {
+      if (emotion !== "neutral" && emotion !== "angry" && emotion !== "pain" && Date.now() - this.changedAt < dwell) {
         this.lastInput = "";
         return;
       }

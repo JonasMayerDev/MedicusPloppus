@@ -73,8 +73,9 @@ export type EmotionDecisionConfig = {
   interval_ms: number;
   patient_text: string;
   initial_emotion: Emotion | null;
-  /** Minimum time a mood is shown before it may change again (anger and pain excepted). */
+  /** Minimum time between expressive moods; neutral recovery, anger and pain are exempt. */
   min_dwell_ms?: number;
+  min_emotion_probability?: number;
   simulation_context?: string[];
   question: { type: "choice"; name: "patient_emotion"; instructions: string; choices: { value: Emotion; description: string }[] };
   /** Detects a spoken agreement to an examination, in case the voice model skips the consent tool. */
