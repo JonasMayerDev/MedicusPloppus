@@ -10,6 +10,7 @@ import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "../dia
 import { formatDuration } from "../format";
 import { navigate, paths } from "../router";
 import { VoiceClient } from "../voice/client";
+import { AudioMouthDriver, audibleMouthOpening } from "../voice/audioMouth.js";
 import { readApiKey } from "../voice/key-cookie";
 import { EMOTION_ICONS, EMOTION_LABELS } from "../voice/emotion";
 import type { Emotion, VoiceStatus } from "../voice/protocol";
@@ -45,6 +46,11 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   const idleWaiters = useRef<(() => void)[]>([]);
   const elapsedRef = useRef(elapsed);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const patientOpening = useRef(0);
+  const mouthDriver = useRef<AudioMouthDriver | null>(null);
+  const speakingRef = useRef(false);
+  const [patientTalking, setPatientTalking] = useState(false);
+  const [patientAudioActive, setPatientAudioActive] = useState(false);
   const end = useRef<HTMLDivElement | null>(null);
 
   const connected = status === "listening" || status === "speaking";
@@ -52,7 +58,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   const entries: ChatEntry[] = [...consultation.transcript, ...live, ...diagnosticEvents]
     .sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
   const last = live.filter((entry): entry is TranscriptEntry => "role" in entry).at(-1);
-  const patientTalking = connected && last?.role === "assistant" && !last.final;
   const firstName = consultation.persona_name.split(" ")[0];
 
   elapsedRef.current = elapsed;
@@ -96,10 +101,36 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
 
   // Leaving the page any other way (back button, closing the tab) still ends the call cleanly.
   useEffect(() => {
-    const cleanup = () => { client.current?.stop(); void saveElapsed(); };
+    const cleanup = () => { client.current?.stop(); stopPatientMouth(); void saveElapsed(); };
     window.addEventListener("pagehide", cleanup);
     return () => { window.removeEventListener("pagehide", cleanup); cleanup(); };
   }, []);
+
+  function stopPatientMouth() {
+    const previous = mouthDriver.current;
+    mouthDriver.current = null;
+    previous?.dispose();
+    patientOpening.current = 0;
+    speakingRef.current = false;
+    setPatientTalking(false);
+    setPatientAudioActive(false);
+  }
+
+  function preparePatientMouth() {
+    stopPatientMouth();
+    if (typeof AudioContext === "undefined") return;
+    try {
+      const next = new AudioMouthDriver(({ opening }) => {
+        if (mouthDriver.current !== next) return;
+        patientOpening.current = audibleMouthOpening(opening, audio.current);
+        const speaking = patientOpening.current > .03;
+        if (speaking !== speakingRef.current) { speakingRef.current = speaking; setPatientTalking(speaking); }
+      }, { floor: .008, sensitivity: 1.2 });
+      mouthDriver.current = next;
+      // Create/resume on the Start click; attach only the remote stream later.
+      void next.resume().catch(() => { if (mouthDriver.current === next) stopPatientMouth(); });
+    } catch { stopPatientMouth(); }
+  }
 
   function start() {
     if (client.current || !audio.current) return;
@@ -111,6 +142,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }
     setError("");
     setMissingKey(false);
+    preparePatientMouth();
     const index = ++connection.current;
     const voice: VoiceClient = new VoiceClient((next) => {
       if (client.current !== voice) return;
@@ -132,7 +164,15 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
       if (client.current !== voice) return;
       setEmotion(event.emotion);
       setLive((previous) => [...previous, { key: `${index}:emotion:${event.decision_id}`, emotion: event.emotion, created_at: Date.now() / 1000 }]);
-    }, (update) => { if (client.current === voice) recordDiagnostic(update); });
+    }, (update) => { if (client.current === voice) recordDiagnostic(update); }, (stream) => {
+      if (client.current !== voice) return;
+      if (!stream) { stopPatientMouth(); return; }
+      try {
+        if (!mouthDriver.current) preparePatientMouth();
+        mouthDriver.current?.attachStream(stream);
+        setPatientAudioActive(!!mouthDriver.current);
+      } catch { stopPatientMouth(); }
+    });
     client.current = voice;
     void voice.start(key, consultation.id);
   }
@@ -169,10 +209,12 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }
   }
 
-  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
+  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
+    speechOpening={patientOpening} speechActive={patientAudioActive} />
     : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving} appearance={consultation.appearance} personaId={consultation.persona_id} />;
   const mini = view === "face" ? <BodyFigure appearance={consultation.appearance} personaId={consultation.persona_id} />
-    : <FaceFigure closeUp talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />;
+    : <FaceFigure closeUp talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
+      speechOpening={patientOpening} speechActive={patientAudioActive} />;
 
   return (
     <div className="consult">

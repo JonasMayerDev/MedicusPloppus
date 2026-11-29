@@ -4,6 +4,7 @@ import ConsultationPage from "./pages/ConsultationPage";
 import Home from "./pages/Home";
 import NewSession from "./pages/NewSession";
 import MorphPreview from "./pages/MorphPreview";
+import SpeechPreview from "./pages/SpeechPreview";
 import { parseRoute, paths, useHash } from "./router";
 
 export default function App() {
@@ -33,6 +34,7 @@ export default function App() {
         {route.name === "home" && <Home />}
         {route.name === "new" && <NewSession />}
         {route.name === "morph-preview" && <MorphPreview />}
+        {route.name === "speech-preview" && <SpeechPreview />}
         {route.name === "consultation" && <ConsultationPage key={route.id} id={route.id} onOpenSettings={openSettings} />}
       </main>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

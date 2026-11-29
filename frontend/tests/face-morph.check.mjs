@@ -14,7 +14,10 @@ const mesh = { version: 1, topology: "test", width: 320, height: 360,
 assert(validateMesh(mesh) === mesh, "Valid mesh must pass");
 for (const bad of [null, {}, { ...mesh, points: [[NaN, 0], [1, 0], [0, 1]] },
   { ...mesh, triangles: [[0, 1, 99]] }, { ...mesh, triangles: [[0, 2, 1]] },
-  { ...mesh, triangles: [[0, 0, 1]] }, { ...mesh, width: -1 }]) rejects(bad);
+  { ...mesh, triangles: [[0, 0, 1]] }, { ...mesh, width: -1 },
+  { ...mesh, speechScope: "unknown" }, { ...mesh, speechScope: "face" },
+  { ...mesh, speechRegion: { cx: .5, cy: .5, rx: 0, ry: .1, featherStart: .7 } },
+  { ...mesh, speechRegion: { cx: .5, cy: .5, rx: .1, ry: .1, featherStart: 1 } }]) rejects(bad);
 assert(!compatibleMeshes(mesh, { ...mesh, topology: "other" }), "Unrelated topologies must not mix");
 assert(!compatibleMeshes(mesh, { ...mesh, width: 640 }), "Unrelated framing must not mix");
 assert(easeMorph(0) === 0 && easeMorph(1) === 1 && easeMorph(.5) === .5, "Easing endpoints");
@@ -37,11 +40,13 @@ function advance(time) {
 }
 let nextTexture = 0;
 const liveTextures = new Set();
+const uniforms = new Map();
 let drawCount = 0;
 const gl = new Proxy({
   createShader: () => ({}), createProgram: () => ({}), createBuffer: () => ({}),
   getShaderParameter: () => true, getProgramParameter: () => true,
-  getAttribLocation: () => 0, getUniformLocation: () => ({}),
+  getAttribLocation: () => 0, getUniformLocation: (_, name) => name,
+  uniform1f: (name, value) => uniforms.set(name, value),
   createTexture: () => { const t = ++nextTexture; liveTextures.add(t); return t; },
   deleteTexture: t => liveTextures.delete(t), drawArrays: () => { drawCount++; },
 }, { get: (target, name) => target[name] ?? (() => {}) });
@@ -61,9 +66,26 @@ assert(Math.abs(renderer.animation.from.points[0][0] - .05) < 1e-9, "Interrupted
 advance(1050);
 assert(renderer.current === c && scheduled.size === 0, "Retargeted morph settles and stops rendering");
 assert(liveTextures.size === 3, "Transient snapshot texture is released");
+const textureCount = nextTexture;
+for (let i = 0; i < 100; i++) renderer.renderBlend(a, b, i / 99);
+assert(nextTexture === textureCount, "Continuous audio morphing must not allocate snapshot textures");
+assert(scheduled.size === 0, "Audio controls direct rendering without transition timers");
 renderer.transition(a, 0);
 assert(renderer.current === a && scheduled.size === 0, "Reduced motion switches immediately");
 renderer.transition(b, 700);
 renderer.dispose();
 assert(scheduled.size === 0 && liveTextures.size === 0, "Unmount cancels frames and frees textures");
+
+let paintedPath;
+globalThis.Path2D = class { constructor(path) { this.path = path; } };
+globalThis.document = { createElement: () => ({ getContext: () => ({
+  scale() {}, fill(path) { paintedPath = path.path; },
+}) }) };
+const mask = { path: "M10 10L100 10L100 100Z", feather: 5 };
+const faceRenderer = new FaceMorphRenderer(canvas, { naturalWidth: 320, naturalHeight: 360 }, mesh, { mask });
+assert(paintedPath === mask.path, "Speech uses the reviewed face outline rather than a mouth ellipse");
+assert(uniforms.get("maskEnabled") === 1 && uniforms.get("regionEnabled") === 0, "Final face-mask clipping is enabled");
+assert(liveTextures.size === 2, "Fixed original and fixed face mask have their own textures");
+faceRenderer.dispose();
+assert(liveTextures.size === 0, "Face mask/base textures are freed on unmount");
 console.log("Face morph checks passed: metadata, interpolation, interruption, reduced motion and cleanup.");

@@ -1,0 +1,7 @@
+# angry: speaking state
+
+`open.png` was generated with the built-in imagegen tool using `../face.png` as the edit target. It is paired with the resting portrait; the app composites only the face region, preserving original hair and clothing. The adjacent precomputed morph metadata shares the global emotion mesh. These images stay local, as do the other patient portraits.
+
+## Generation prompt
+
+Use case: identity-preserve. EDIT TARGET: supplied angry portrait of Mia. Create the OPEN speech state paired with this exact image. Expression: controlled ANGER: retain the lowered inward brows, narrowed eyes and tense mouth corners; speak firmly without a smile or scream. Open the lips/jaw moderately as if pronouncing a natural short 'ah' during conversation; believable mouth interior, a little upper teeth and subtle coordinated lower-cheek/chin movement. Maintain the same emotional expression in the eyebrows, eyes and mouth corners. Lock identity, facial proportions, glasses and position, gaze, straight head pose, exact 1312x1199 canvas, crop, framing, subject placement and scale. Keep every hair curl, hairstyle, ears, jewelry, sweater, shoulders, lighting, colors and all pixels outside the inner face unchanged wherever possible. No head movement, zoom, reframe, new objects, text, watermark, collage or extreme mouth opening. Preserve genuine alpha transparency. Single full portrait with the same original alignment.

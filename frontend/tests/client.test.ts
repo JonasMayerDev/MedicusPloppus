@@ -15,11 +15,27 @@ function setup(options: Parameters<typeof browser>[0] = {}) {
   const statuses: VoiceStatus[] = [];
   const emotions: EmotionDecisionEvent[] = [];
   const diagnostics: DiagnosticUpdate[] = [];
+  const patientAudio: (MediaStream | null)[] = [];
   const client = new VoiceClient((status) => statuses.push(status), (entry) => captions.push(entry),
-    (error) => errors.push(error), s.element, (event) => emotions.push(event), (update) => diagnostics.push(update));
+    (error) => errors.push(error), s.element, (event) => emotions.push(event), (update) => diagnostics.push(update),
+    (stream) => patientAudio.push(stream));
   cleanup(async () => { client.dispose(); await client.delivery; });
-  return { ...s, client, errors, captions, statuses, emotions, diagnostics };
+  return { ...s, client, errors, captions, statuses, emotions, diagnostics, patientAudio };
 }
+
+test("Mouth input receives only remote patient audio, never the user's microphone", async () => {
+  const s = setup();
+  await s.client.start("browser-key");
+  assert.deepEqual(s.patientAudio, [], "local microphone acquisition is not mouth input");
+  const remote = new MockStream();
+  s.peer().ontrack?.({ track: remote.track, streams: [remote] });
+  assert.equal(s.patientAudio[0], remote);
+  assert.notEqual(s.patientAudio[0], s.stream);
+  s.client.event({ type: "input_audio_buffer.speech_started" });
+  assert.equal(s.patientAudio.length, 1, "user speech events do not select a stream");
+  s.client.stop();
+  assert.equal(s.patientAudio.at(-1), null, "Stop disconnects the mouth input immediately");
+});
 
 test("Live uses backend config, native WebRTC, and forwards only transcripts", async () => {
   const s = setup();

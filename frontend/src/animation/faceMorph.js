@@ -10,7 +10,12 @@ export function validateMesh(value) {
       || !value.triangles.every(t => Array.isArray(t) && t.length === 3 && new Set(t).size === 3
         && t.every(i => Number.isInteger(i) && i >= 0 && i < value.points.length))
       || (value.mask && (typeof value.mask.path !== "string" || value.mask.path.length > 10000
-        || !Number.isFinite(value.mask.feather) || value.mask.feather < 0 || value.mask.feather > 100))) {
+        || !Number.isFinite(value.mask.feather) || value.mask.feather < 0 || value.mask.feather > 100))
+      || (value.speechScope !== undefined && (value.speechScope !== "face" || !value.mask))
+      || (value.speechRegion && (!['cx', 'cy', 'rx', 'ry', 'featherStart'].every(key => Number.isFinite(value.speechRegion[key]))
+        || value.speechRegion.rx <= 0 || value.speechRegion.ry <= 0 || value.speechRegion.rx > 1 || value.speechRegion.ry > 1
+        || value.speechRegion.cx < 0 || value.speechRegion.cx > 1 || value.speechRegion.cy < 0 || value.speechRegion.cy > 1
+        || value.speechRegion.featherStart < 0 || value.speechRegion.featherStart >= 1))) {
     throw new Error("Invalid portrait morph metadata");
   }
   for (const [a, b, c] of value.triangles.map(t => t.map(i => value.points[i]))) {
@@ -29,6 +34,10 @@ export function compatibleMeshes(a, b) {
 export function interpolatePoints(a, b, progress) {
   const t = Math.max(0, Math.min(1, progress));
   return a.map((p, i) => [p[0] + (b[i][0] - p[0]) * t, p[1] + (b[i][1] - p[1]) * t]);
+}
+
+export function speechPoints(restA, openA, restB, openB, emotion, opening) {
+  return interpolatePoints(interpolatePoints(restA, openA, opening), interpolatePoints(restB, openB, opening), emotion);
 }
 
 export function easeMorph(t) {
@@ -69,22 +78,55 @@ const VERTEX = `
 attribute vec2 position;
 attribute vec2 sourceA;
 attribute vec2 sourceB;
+attribute vec2 sourceC;
+attribute vec2 sourceD;
 varying vec2 uvA;
 varying vec2 uvB;
+varying vec2 uvC;
+varying vec2 uvD;
+varying vec2 canvasUV;
 void main() {
   gl_Position = vec4(position.x * 2.0 - 1.0, 1.0 - position.y * 2.0, 0.0, 1.0);
   uvA = sourceA;
   uvB = sourceB;
+  uvC = sourceC;
+  uvD = sourceD;
+  canvasUV = position;
 }`;
 const FRAGMENT = `
 precision mediump float;
 uniform sampler2D imageA;
 uniform sampler2D imageB;
+uniform sampler2D imageC;
+uniform sampler2D imageD;
+uniform sampler2D baseImage;
+uniform sampler2D regionMask;
 uniform float progress;
+uniform float opening;
+uniform float regionEnabled;
+uniform float maskEnabled;
+uniform vec4 region;
+uniform float featherStart;
 varying vec2 uvA;
 varying vec2 uvB;
+varying vec2 uvC;
+varying vec2 uvD;
+varying vec2 canvasUV;
 void main() {
-  gl_FragColor = mix(texture2D(imageA, uvA), texture2D(imageB, uvB), progress);
+  vec4 emotionA = mix(texture2D(imageA, uvA), texture2D(imageB, uvB), opening);
+  vec4 emotionB = mix(texture2D(imageC, uvC), texture2D(imageD, uvD), opening);
+  vec4 warped = mix(emotionA, emotionB, progress);
+  if (regionEnabled > 0.5 || maskEnabled > 0.5) {
+    float weight;
+    if (maskEnabled > 0.5) {
+      weight = texture2D(regionMask, canvasUV).a;
+    } else {
+      float distance = length((canvasUV - region.xy) / region.zw);
+      weight = 1.0 - smoothstep(featherStart, 1.0, distance);
+    }
+    warped = mix(texture2D(baseImage, canvasUV), warped, weight);
+  }
+  gl_FragColor = warped;
 }`;
 
 function shader(gl, kind, source) {
@@ -101,7 +143,7 @@ function shader(gl, kind, source) {
 
 /** Piecewise affine texture warps: both faces meet at the same intermediate mesh. */
 export class FaceMorphRenderer {
-  constructor(canvas, base, mesh) {
+  constructor(canvas, base, mesh, options = {}) {
     this.canvas = canvas;
     this.mesh = mesh;
     this.disposed = false;
@@ -126,16 +168,42 @@ export class FaceMorphRenderer {
     gl.useProgram(this.program);
     this.buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    for (const [i, name] of ["position", "sourceA", "sourceB"].entries()) {
+    for (const [i, name] of ["position", "sourceA", "sourceB", "sourceC", "sourceD"].entries()) {
       const location = gl.getAttribLocation(this.program, name);
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 24, i * 8);
+      gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 40, i * 8);
     }
     gl.uniform1i(gl.getUniformLocation(this.program, "imageA"), 0);
     gl.uniform1i(gl.getUniformLocation(this.program, "imageB"), 1);
+    gl.uniform1i(gl.getUniformLocation(this.program, "baseImage"), 2);
+    gl.uniform1i(gl.getUniformLocation(this.program, "regionMask"), 3);
+    gl.uniform1i(gl.getUniformLocation(this.program, "imageC"), 4);
+    gl.uniform1i(gl.getUniformLocation(this.program, "imageD"), 5);
+    gl.uniform1f(gl.getUniformLocation(this.program, "regionEnabled"), options.region ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(this.program, "maskEnabled"), options.mask ? 1 : 0);
+    if (options.region) {
+      const region = options.region;
+      gl.uniform4f(gl.getUniformLocation(this.program, "region"), region.cx, region.cy, region.rx, region.ry);
+      gl.uniform1f(gl.getUniformLocation(this.program, "featherStart"), region.featherStart);
+    }
     this.progressUniform = gl.getUniformLocation(this.program, "progress");
-    this.vertices = new Float32Array(mesh.triangles.length * 3 * 6);
+    this.openingUniform = gl.getUniformLocation(this.program, "opening");
+    this.vertices = new Float32Array(mesh.triangles.length * 3 * 10);
     this.base = base;
+    this.baseTexture = options.region || options.mask ? this.texture(base) : null;
+    this.maskTexture = null;
+    if (options.mask) {
+      const mask = document.createElement("canvas");
+      mask.width = canvas.width;
+      mask.height = canvas.height;
+      const ctx = mask.getContext("2d");
+      if (!ctx) { this.dispose(); throw new Error("Canvas unavailable"); }
+      ctx.scale(mask.width / mesh.width, mask.height / mesh.height);
+      ctx.fillStyle = "white";
+      ctx.filter = `blur(${options.mask.feather}px)`;
+      ctx.fill(new Path2D(options.mask.path));
+      this.maskTexture = this.texture(mask);
+    }
   }
 
   texture(source) {
@@ -185,28 +253,52 @@ export class FaceMorphRenderer {
   }
 
   draw(a, b, progress) {
+    return this.drawSpeech(a, a, b, b, progress, 0);
+  }
+
+  drawSpeech(restA, openA, restB, openB, emotion, opening) {
     const gl = this.gl;
-    const points = interpolatePoints(a.points, b.points, progress);
+    const points = speechPoints(restA.points, openA.points, restB.points, openB.points, emotion, opening);
     let offset = 0;
     for (const triangle of this.mesh.triangles) {
       for (const i of triangle) {
-        this.vertices.set([...points[i], ...a.points[i], ...b.points[i]], offset);
-        offset += 6;
+        this.vertices.set([...points[i], ...restA.points[i], ...openA.points[i], ...restB.points[i], ...openB.points[i]], offset);
+        offset += 10;
       }
     }
     gl.useProgram(this.program);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.vertices, gl.DYNAMIC_DRAW);
-    for (const [unit, frame] of [[0, a], [1, b]]) {
+    for (const [unit, frame] of [[0, restA], [1, openA], [2, { texture: this.baseTexture ?? restA.texture }],
+      [3, { texture: this.maskTexture ?? restA.texture }], [4, restB], [5, openB]]) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, frame.texture);
     }
-    gl.uniform1f(this.progressUniform, progress);
+    gl.uniform1f(this.progressUniform, emotion);
+    gl.uniform1f(this.openingUniform, opening);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.drawArrays(gl.TRIANGLES, 0, this.vertices.length / 6);
+    gl.drawArrays(gl.TRIANGLES, 0, this.vertices.length / 10);
     return points;
+  }
+
+  snapshotSpeechPair(from, to, emotion) {
+    const capture = opening => {
+      const points = this.drawSpeech(from.rest, from.open, to.rest, to.open, emotion, opening);
+      return { texture: this.texture(this.canvas), points, snapshot: true };
+    };
+    return { rest: capture(0), open: capture(1) };
+  }
+
+  prune(keep, limit = 8) {
+    for (const [key, value] of this.prepared) {
+      if (this.prepared.size <= limit) break;
+      if (keep.includes(value)) continue;
+      this.gl.deleteTexture(value.texture);
+      this.textures.delete(value.texture);
+      this.prepared.delete(key);
+    }
   }
 
   releaseSnapshot(frame) {
@@ -214,6 +306,18 @@ export class FaceMorphRenderer {
       this.gl.deleteTexture(frame.texture);
       this.textures.delete(frame.texture);
     }
+  }
+
+  // Audio supplies a continuous opening value. Draw directly without creating a
+  // new transition/snapshot texture for every audio sample.
+  renderBlend(from, to, opening) {
+    if (this.disposed) return;
+    cancelAnimationFrame(this.frameId);
+    if (this.animation) this.releaseSnapshot(this.animation.from);
+    else this.releaseSnapshot(this.current);
+    this.animation = null;
+    this.current = null;
+    this.draw(from, to, Math.min(1, Math.max(0, opening)));
   }
 
   transition(target, duration = 700) {

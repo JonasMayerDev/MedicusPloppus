@@ -18,7 +18,7 @@ import struct
 ANNOTATIONS = {
     "default": dict(mouth=[151, 371, 346, 367, 357, 427, 371, 404], eyes=[191, 216, 191, 216],
                     brows=[[81, 156], [112, 142], [148, 138], [182, 145], [205, 157], [282, 157], [309, 145], [344, 139], [379, 143], [410, 157]]),
-    "happy": dict(mouth=[143, 356, 347, 356, 342, 411, 356, 390], eyes=[190, 207, 190, 207],
+    "happy": dict(mouth=[143, 356, 347, 356, 342, 411, 366, 390], eyes=[190, 207, 190, 207],
                   brows=[[80, 153], [112, 139], [148, 135], [181, 140], [205, 153], [281, 153], [310, 140], [345, 135], [380, 141], [410, 155]]),
     "angry": dict(mouth=[181, 400, 325, 399, 378, 424, 399, 402], eyes=[196, 219, 195, 217],
                   brows=[[82, 170], [112, 165], [146, 169], [181, 183], [206, 190], [283, 189], [312, 178], [345, 167], [379, 164], [410, 170]]),
@@ -50,6 +50,21 @@ GLASSES = {
 }
 for _name, _annotation in ANNOTATIONS.items():
     _annotation["glasses"] = GLASSES[_name]
+
+# Reviewed open speech images: corners, lip extremes and inner opening in crop pixels.
+SPEECH_MOUTHS = {
+    "default": [155, 373, 340, 373, 350, 466, 376, 441],
+    "happy": [143, 359, 347, 359, 343, 460, 365, 434],
+    "angry": [180, 411, 322, 411, 377, 470, 399, 449],
+    "sad": [177, 408, 323, 408, 376, 452, 398, 433],
+    "fearful": [177, 398, 326, 398, 355, 458, 378, 433],
+    "skeptical": [177, 407, 326, 397, 370, 452, 391, 430],
+    "hopeful": [165, 380, 331, 380, 362, 443, 382, 421],
+    "pain": [177, 393, 325, 393, 355, 450, 377, 429],
+    "nervous": [176, 390, 326, 386, 365, 443, 386, 424],
+    "surprised": [176, 390, 325, 390, 353, 465, 374, 442],
+    "disappointed": [178, 403, 323, 403, 366, 446, 390, 427],
+}
 
 
 def landmarks(annotation):
@@ -110,6 +125,18 @@ def area(a, b, c):
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 
 
+def speech_landmarks(name):
+    names, points = landmarks(dict(ANNOTATIONS[name], mouth=SPEECH_MOUTHS[name]))
+    jaw = 6 if name == "surprised" else 18 if name in ("default", "happy") else 14
+    face_deltas = {"chin": (0, jaw), "face-boundary-9": (-2, 3),
+                   "face-boundary-10": (2, 3), "face-boundary-11": (-2, jaw * 4 / 7),
+                   "face-boundary-12": (2, jaw * 4 / 7), "face-boundary-13": (0, jaw * 6 / 7)}
+    for feature, (dx, dy) in face_deltas.items():
+        index = names.index(feature)
+        points[index] = [points[index][0] + dx, points[index][1] + dy]
+    return names, points
+
+
 def triangulate(points):
     """Deterministic Bowyer-Watson triangulation, computed once for the shared mesh."""
     n = len(points)
@@ -167,6 +194,26 @@ def main():
         output = image.with_suffix(image.suffix + ".morph.json")
         output.write_text(json.dumps(metadata, separators=(",", ":")) + "\n")
         print(f"{output}: {count} landmarks, {len(triangles)} triangles")
+
+    # Original AI speech variant, including natural cheek/jaw movement. A final
+    # face-shaped mask in the renderer keeps all surrounding hair/clothing fixed.
+    for name in SPEECH_MOUTHS:
+        opened = args.face_dir / name / "mouth/open.png"
+        if not opened.is_file():
+            continue
+        closed = json.loads((args.face_dir / name / "face.png.morph.json").read_text())
+        names, points = speech_landmarks(name)
+        if any(area(*(points[i] for i in t)) <= 0 for t in triangles):
+            raise ValueError(f"Review {name}/open mouth mesh")
+        raw = opened.read_bytes()
+        if raw[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", raw[16:24]) != (1312, 1199):
+            raise ValueError("Speech annotations require the reviewed 1312x1199 PNG")
+        closed.update(image=opened.name, sha256=hashlib.sha256(raw).hexdigest(), names=names,
+                      points=[[round(x / 1312, 7), round(y / 1199, 7)] for x, y in points],
+                      speechScope="face")
+        output = opened.with_suffix(".png.morph.json")
+        output.write_text(json.dumps(closed, separators=(",", ":")) + "\n")
+        print(f"{output}: full-face speech state with fixed outer mask")
 
 
 if __name__ == "__main__":

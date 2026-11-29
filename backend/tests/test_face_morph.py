@@ -1,4 +1,5 @@
 import hashlib
+import importlib.util
 import itertools
 import json
 from pathlib import Path
@@ -6,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from backend.patient_images import appearance_morph, patient_appearance
-from scripts.precompute_face_morph import ANNOTATIONS, area, landmarks, triangulate
+from backend.patient_images import appearance_morph, patient_appearance, speech_image, speech_morph
+from scripts.precompute_face_morph import ANNOTATIONS, SPEECH_MOUTHS, area, landmarks, speech_landmarks, triangulate
 
 
 class MorphMeshTests(unittest.TestCase):
@@ -53,6 +54,53 @@ class MorphMeshTests(unittest.TestCase):
             expected = [[round(x / 1312, 7), round(y / 1199, 7)] for x, y in points]
             self.assertEqual(metadata["points"], expected)
 
+    def test_speech_mesh_matches_emotion_topology_without_foldovers(self):
+        root = Path(__file__).resolve().parents[1] / "patient_assets/mia-wagner/appearance/face"
+        closed = json.loads((root / "nervous/face.png.morph.json").read_text())
+        opened = json.loads((root / "nervous/mouth/open.png.morph.json").read_text())
+        self.assertEqual(closed["names"], opened["names"])
+        self.assertEqual(closed["triangles"], opened["triangles"])
+        self.assertEqual(opened["speechScope"], "face")
+        self.assertEqual(opened["mask"], closed["mask"])
+        self.assertNotIn("speechRegion", opened)
+        jaw = {"chin", "face-boundary-9", "face-boundary-10", "face-boundary-11", "face-boundary-12", "face-boundary-13"}
+        for name, a, b in zip(closed["names"], closed["points"], opened["points"]):
+            if name in jaw:
+                self.assertNotEqual(a, b, name)
+            elif not name.startswith("mouth-") and name != "philtrum":
+                self.assertEqual(a, b, name)
+        for step in range(101):
+            t = step / 100
+            points = [[x + (y - x) * t for x, y in zip(a, b)]
+                      for a, b in zip(closed["points"], opened["points"])]
+            self.assertTrue(all(area(*(points[i] for i in tri)) > 0 for tri in opened["triangles"]))
+
+    def test_every_living_emotion_and_default_has_matching_speech_features(self):
+        root = Path(__file__).resolve().parents[1] / "patient_assets/mia-wagner/appearance/face"
+        self.assertEqual(set(SPEECH_MOUTHS), set(ANNOTATIONS))
+        for name in SPEECH_MOUTHS:
+            sidecar = root / name / "mouth/open.png.morph.json"
+            opened = json.loads(sidecar.read_text())
+            expected_names, points = speech_landmarks(name)
+            self.assertEqual(opened["names"], expected_names)
+            self.assertEqual(opened["triangles"], self.triangles)
+            self.assertEqual(opened["points"], [[round(x / 1312, 7), round(y / 1199, 7)] for x, y in points])
+            self.assertEqual(opened["speechScope"], "face")
+            image = sidecar.with_name("open.png")
+            if image.exists():
+                self.assertEqual(hashlib.sha256(image.read_bytes()).hexdigest(), opened["sha256"])
+
+    def test_combined_emotion_and_speech_morphs_have_no_foldovers(self):
+        pairs = {name: (landmarks(ANNOTATIONS[name])[1], speech_landmarks(name)[1]) for name in SPEECH_MOUTHS}
+        for (an, (ar, ao)), (bn, (br, bo)) in itertools.combinations(pairs.items(), 2):
+            for opening in (0, .2, .4, .6, .8, 1):
+                a = [[r + (o - r) * opening for r, o in zip(rest, opened)] for rest, opened in zip(ar, ao)]
+                b = [[r + (o - r) * opening for r, o in zip(rest, opened)] for rest, opened in zip(br, bo)]
+                for emotion in (0, .2, .4, .6, .8, 1):
+                    points = [[x + (y - x) * emotion for x, y in zip(pa, pb)] for pa, pb in zip(a, b)]
+                    self.assertTrue(all(area(*(points[i] for i in tri)) > 0 for tri in self.triangles),
+                                    (an, bn, opening, emotion))
+
 
 class MorphAssetTests(unittest.TestCase):
     def setUp(self):
@@ -90,3 +138,58 @@ class MorphAssetTests(unittest.TestCase):
         self.assertIsNone(appearance_morph("mia-wagner", "face"))
         self.assertIsNone(appearance_morph("../mia-wagner", "face"))
         self.assertIsNone(appearance_morph("mia-wagner", "body"))
+
+    def speech_fixture(self):
+        closed = self.root / "mia-wagner/appearance/face/nervous/face.png"
+        closed.parent.mkdir(parents=True)
+        closed.write_bytes(self.image.read_bytes())
+        closed.with_suffix(".png.morph.json").write_text(self.sidecar.read_text())
+        opened = closed.parent / "mouth/open.png"
+        opened.parent.mkdir()
+        opened.write_bytes(b"open mouth fixture")
+        metadata = opened.with_suffix(".png.morph.json")
+        metadata.write_text(json.dumps({"version": 1, "image": "open.png",
+            "sha256": hashlib.sha256(opened.read_bytes()).hexdigest()}))
+        return closed, opened, metadata
+
+    def test_speech_assets_are_separate_from_normal_emotion_portraits(self):
+        closed, opened, metadata = self.speech_fixture()
+        self.assertEqual(speech_image("mia-wagner", "nervous", "open"), opened)
+        self.assertEqual(speech_morph("mia-wagner", "nervous", "open"), metadata)
+        appearance = patient_appearance("mia-wagner")
+        self.assertIn("/appearance/nervous?v=", appearance["emotions"]["nervous"])
+        self.assertIn("/appearance/nervous/mouth/open?v=", appearance["speech"]["nervous"]["image"])
+        self.assertIn("/mouth/open/morph?v=", appearance["speech"]["nervous"]["morph"])
+        for emotion, state in [("../nervous", "open"), ("nervous", "../open"), ("unknown", "open"), ("nervous", "closed")]:
+            self.assertIsNone(speech_image("mia-wagner", emotion, state))
+        opened.write_bytes(b"replacement mouth image")
+        self.assertIsNone(speech_morph("mia-wagner", "nervous", "open"))
+        self.assertNotIn("speech", patient_appearance("mia-wagner"))
+
+    def test_speech_is_not_advertised_without_matching_resting_features(self):
+        closed, _, _ = self.speech_fixture()
+        closed.write_bytes(b"replacement resting face")
+        self.assertNotIn("speech", patient_appearance("mia-wagner"))
+
+    def test_default_portrait_can_speak_before_an_emotion_has_been_assessed(self):
+        mouth = self.image.parent / "mouth/open.png"
+        mouth.parent.mkdir()
+        mouth.write_bytes(b"default speaking fixture")
+        metadata = mouth.with_suffix(".png.morph.json")
+        metadata.write_text(json.dumps({"version": 1, "image": "open.png",
+            "sha256": hashlib.sha256(mouth.read_bytes()).hexdigest()}))
+        self.assertEqual(speech_image("mia-wagner", "face", "open"), mouth)
+        self.assertIn("face", patient_appearance("mia-wagner")["speech"])
+        self.assertIsNone(speech_image("mia-wagner", "default", "open"))
+
+    @unittest.skipUnless(importlib.util.find_spec("fastapi") and importlib.util.find_spec("httpx"), "FastAPI not installed")
+    def test_speech_http_routes_and_unknown_states(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+        self.speech_fixture()
+        client = TestClient(app)
+        base = "/api/personas/mia-wagner/appearance/nervous/mouth"
+        self.assertEqual(client.get(f"{base}/open").content, b"open mouth fixture")
+        self.assertEqual(client.get(f"{base}/open/morph").status_code, 200)
+        self.assertEqual(client.get(f"{base}/closed").status_code, 404)
+        self.assertEqual(client.get("/api/personas/unknown/appearance/nervous/mouth/open").status_code, 404)

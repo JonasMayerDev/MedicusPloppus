@@ -33,6 +33,7 @@ export default function MorphPreview() {
     <a className="back" href="#/">← Sessions</a>
     <h1>Emotionsübergänge testen</h1>
     <p>Eine Emotion anklicken oder die Bilder automatisch durchlaufen lassen.</p>
+    <p><a href="#/speech-preview">Sprechbewegung mit Mikrofon oder Audiodatei testen →</a></p>
     {error && <p className="banner error" role="alert">{error}</p>}
     <div className="morph-preview-layout">
       <div className="stage morph-preview-stage">

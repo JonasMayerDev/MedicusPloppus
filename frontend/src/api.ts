@@ -8,6 +8,7 @@ export type PatientAppearance = {
   face: string | null;
   emotions: Partial<Record<Emotion, string | null>>;
   morphs?: Partial<Record<"face" | Emotion, string>>;
+  speech?: Partial<Record<"face" | Emotion, { image: string; morph: string }>>;
 };
 export type Persona = { id: string; name: string; age: number; summary: string; difficulty: number; appearance?: PatientAppearance };
 

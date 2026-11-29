@@ -313,6 +313,9 @@ h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.015em; line-height: 1
 .morph-preview-stage { height: min(65vh, 640px); min-height: 320px; display: grid; place-items: end center; overflow: hidden; }
 .morph-preview-stage .face-figure { width: 100%; height: 100%; max-width: none; }
 .morph-preview-controls { display: flex; flex-direction: column; gap: 20px; }
+.speech-preview-stage { height: min(65vh, 560px); }
+.speech-preview-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.morph-preview-controls meter { width: 100%; height: 14px; }
 .morph-preview-emotions { display: flex; flex-wrap: wrap; gap: 8px; }
 .morph-preview-emotions [aria-pressed="true"] { border-color: var(--ink); background: var(--surface-2); }
 @media (max-width: 700px) { .morph-preview-layout { grid-template-columns: 1fr; } }
