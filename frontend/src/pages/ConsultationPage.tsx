@@ -32,5 +32,5 @@ export default function ConsultationPage({ id, onOpenSettings }: Props) {
   if (consultation.status === "in_conversation") {
     return <ChatView consultation={consultation} onChanged={load} onOpenSettings={onOpenSettings} />;
   }
-  return <DiagnosisView key={consultation.status} consultation={consultation} />;
+  return <DiagnosisView key={consultation.status} consultation={consultation} onOpenSettings={onOpenSettings} />;
 }

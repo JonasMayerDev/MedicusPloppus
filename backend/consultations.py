@@ -111,6 +111,12 @@ class ConsultationStore:
         consultation.update(diagnosis=diagnosis, next_steps=next_steps, status=EVALUATION, submitted_at=time.time())
         return self._write(consultation)
 
+    def save_evaluation(self, id, evaluation):
+        consultation = self.get(id)
+        self.require(consultation, EVALUATION, "evaluate")
+        consultation["evaluation"] = {**evaluation, "created_at": time.time()}
+        return self._write(consultation)
+
     def patient_left(self, id, reason, request_id):
         """The patient walked out: the conversation cannot be resumed, only finished."""
         consultation = self.get(id)
@@ -147,7 +153,7 @@ class ConsultationStore:
             key = f"{voice_session_id}:{event['decision_id']}"
             if key in known or event["emotion"] not in EMOTIONS or len(emotions) >= _TRANSCRIPT_LIMIT:
                 continue
-            emotions.append({**event, "key": key})
+            emotions.append({**event, "key": key, "created_at": time.time()})
             known.add(key)
             consultation["emotion"] = event["emotion"]
         return self._write(consultation)

@@ -45,6 +45,34 @@ export type Consultation = ConsultationSummary & {
   diagnosis: string;
   next_steps: string;
   patient_left?: { reason: string; created_at: number } | null;
+  evaluation?: Evaluation | null;
+};
+
+export type EvaluationFinding = {
+  id: string; label: string; category: string; kind: "key" | "side"; difficulty: 1 | 2 | 3;
+  points: number; earned: number; found: boolean; t: number | null; source: "conversation" | "examination";
+};
+export type EvaluationFactor = { score: number; comment: string; penalties?: { unconsented_examinations: number; patient_left: boolean } };
+export type Evaluation = {
+  version: number; overall: number; base: number; bonus: number; bonus_max: number;
+  weights: { diagnosis: number; findings: number; factors: number };
+  diagnosis: { expected: string; verdict: "correct" | "partial" | "differential" | "wrong"; score: number; comment: string };
+  findings_score: number;
+  key_points: { earned: number; total: number }; side_points: { earned: number; total: number };
+  factors: { professionalism: EvaluationFactor; empathy: EvaluationFactor; speed: EvaluationFactor };
+  summary: string;
+  findings: EvaluationFinding[];
+  timeline: {
+    duration: number;
+    progress: { t: number; pct: number }[];
+    emotions: { t: number; emotion: Emotion }[];
+    examinations: { t: number; label: string; status: string }[];
+  };
+  created_at?: number;
+};
+export type EvaluationPlan = {
+  model: string; instructions: string; input: string;
+  schema: { name: string; schema: Record<string, unknown>; strict: boolean };
 };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -81,4 +109,7 @@ export const api = {
   finish: (id: string) => request<Consultation>(`/api/consultations/${id}/finish`, { method: "POST" }),
   submit: (id: string, body: { diagnosis: string; next_steps: string }) =>
     request<Consultation>(`/api/consultations/${id}/submit`, json("POST", body)),
+  evaluationPlan: (id: string) => request<EvaluationPlan>(`/api/consultations/${id}/evaluation/plan`),
+  saveEvaluation: (id: string, assessment: unknown) =>
+    request<Evaluation>(`/api/consultations/${id}/evaluation`, json("POST", { assessment })),
 };

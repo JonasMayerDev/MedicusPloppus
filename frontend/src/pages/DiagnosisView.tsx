@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { Consultation } from "../api";
+import type { Consultation, Evaluation } from "../api";
+import EvaluationReport from "../components/EvaluationReport";
+import { evaluateConsultation } from "../evaluation";
+import { readApiKey } from "../voice/key-cookie";
 import StatusBadge from "../components/StatusBadge";
 import DiagnosticCard from "../components/DiagnosticCard";
 import DiagnosticGallery from "../components/DiagnosticGallery";
@@ -9,9 +12,52 @@ import { formatDate, formatDuration } from "../format";
 import { navigate, paths } from "../router";
 import { cleanSpeech } from "../speech";
 
-type Props = { consultation: Consultation };
+type Props = { consultation: Consultation; onOpenSettings?: () => void };
 
-export default function DiagnosisView({ consultation }: Props) {
+/** Runs the evaluation once per submitted session and keeps the stored result afterwards. */
+function EvaluationPanel({ consultation, onOpenSettings }: Props) {
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(consultation.evaluation ?? null);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState("");
+  const started = useRef(false);
+
+  async function evaluate() {
+    const key = readApiKey();
+    if (!key.trim()) { setError("Add your OpenAI API key in the settings to evaluate this session."); return; }
+    setRunning(true);
+    setError("");
+    try { setEvaluation(await evaluateConsultation(consultation.id, key)); }
+    catch (e) { setError(e instanceof Error ? e.message : "The evaluation failed."); }
+    finally { setRunning(false); }
+  }
+
+  useEffect(() => {
+    if (evaluation || started.current || !readApiKey().trim()) return;
+    started.current = true;
+    void evaluate();
+  }, []);
+
+  if (evaluation) return <EvaluationReport evaluation={evaluation} />;
+  return (
+    <section className="evaluation eval-pending" aria-live="polite">
+      {running ? <>
+        <span className="eval-spinner" aria-hidden="true" />
+        <div><strong>Evaluating your consultation</strong><p className="muted">Checking findings, diagnosis and conduct. This takes a few seconds.</p></div>
+      </> : <>
+        <div>
+          <strong>No evaluation yet</strong>
+          <p className="muted">Grade this session: findings with difficulty and points, a timeline, and scores for conduct.</p>
+          {error && <p className="banner error" role="alert">{error}
+            {onOpenSettings && error.includes("API key") && <button type="button" className="link-button" onClick={onOpenSettings}>Open settings</button>}
+          </p>}
+        </div>
+        <button type="button" className="button primary" onClick={() => void evaluate()}>Evaluate session</button>
+      </>}
+    </section>
+  );
+}
+
+export default function DiagnosisView({ consultation, onOpenSettings }: Props) {
   const readOnly = consultation.status === "evaluation";
   const [diagnosis, setDiagnosis] = useState(consultation.diagnosis);
   const [nextSteps, setNextSteps] = useState(consultation.next_steps);
@@ -63,6 +109,8 @@ export default function DiagnosisView({ consultation }: Props) {
           {cleanSpeech(consultation.patient_left.reason) && <> Reason: {cleanSpeech(consultation.patient_left.reason)}</>}
         </p>
       )}
+
+      {readOnly && <EvaluationPanel consultation={consultation} onOpenSettings={onOpenSettings} />}
 
       <div className="diagnosis-layout">
         <section className="record" aria-label="Diagnosis">

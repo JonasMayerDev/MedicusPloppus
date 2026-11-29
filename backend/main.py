@@ -14,6 +14,7 @@ from backend.voice.providers.factory import create_provider
 from backend.voice.emotion import decision_configuration
 from backend.voice.sessions import SessionStore
 from backend.diagnostics import ACTIONS, diagnostic_context, image_files
+from backend.evaluation import evaluation_plan, load_rubric, score as score_evaluation
 from backend.patient_images import appearance_image, appearance_morph, patient_appearance, speech_image, speech_morph
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -52,6 +53,11 @@ class SubmitDiagnosis(BaseModel):
     model_config = ConfigDict(extra="forbid")
     diagnosis: str = Field(max_length=10_000)
     next_steps: str = Field(default="", max_length=10_000)
+
+
+class SaveEvaluation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assessment: dict
 
 
 class DiagnosticPermission(BaseModel):
@@ -178,6 +184,33 @@ async def finish_consultation(id: str):
 @app.post("/api/consultations/{id}/submit")
 async def submit_consultation(id: str, body: SubmitDiagnosis):
     return consultation_call(consultations.submit, id, body.diagnosis, body.next_steps)
+
+
+def _evaluable(id):
+    consultation = consultation_call(consultations.get, id)
+    if consultation["status"] != "evaluation":
+        raise HTTPException(409, "Submit the diagnosis before the evaluation")
+    rubric = load_rubric(consultation["persona_id"])
+    if rubric is None:
+        raise HTTPException(404, "No evaluation rubric exists for this patient")
+    return consultation, rubric
+
+
+@app.get("/api/consultations/{id}/evaluation/plan")
+async def evaluation_request(id: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    consultation, rubric = _evaluable(id)
+    return evaluation_plan(consultation, rubric)
+
+
+@app.post("/api/consultations/{id}/evaluation")
+async def save_evaluation(id: str, body: SaveEvaluation):
+    consultation, rubric = _evaluable(id)
+    try:
+        evaluation = score_evaluation(consultation, rubric, body.assessment)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return consultation_call(consultations.save_evaluation, id, evaluation)["evaluation"]
 
 
 @app.get("/api/diagnostics")
