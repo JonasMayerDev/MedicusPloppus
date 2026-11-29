@@ -111,6 +111,18 @@ class ConsultationStore:
         consultation.update(diagnosis=diagnosis, next_steps=next_steps, status=EVALUATION, submitted_at=time.time())
         return self._write(consultation)
 
+    def patient_left(self, id, reason, request_id):
+        """The patient walked out: the conversation cannot be resumed, only finished."""
+        consultation = self.get(id)
+        self.require(consultation, IN_CONVERSATION, "leave")
+        previous = consultation.get("patient_left")
+        if previous:
+            return consultation
+        reason = " ".join(str(reason).split())[:300]
+        consultation["patient_left"] = {"reason": reason, "request_id": request_id, "created_at": time.time()}
+        logger.info("consultation=%s patient_left reason=%s", id, reason)
+        return self._write(consultation)
+
     def merge_transcript(self, id, voice_session_id, entries, emotion_events=()):
         """Upsert transcript snapshots of one voice connection; IDs are scoped per connection."""
         consultation = self.get(id)

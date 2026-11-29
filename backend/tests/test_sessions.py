@@ -151,7 +151,7 @@ class ConfigurationTests(unittest.TestCase):
             config = provider.configuration()
         self.assertIn(default_prompt(), config["instructions"])
         self.assertIn(default_prompt(), config["delegation"]["responses"]["instructions"])
-        self.assertEqual(config["audio"]["output"]["voice"], "stone")
+        self.assertEqual(config["audio"]["output"]["voice"], "nuri")
         self.assertNotIn("format", config["audio"])
         self.assertEqual(provider.connection(config), {
             "type": "live_direct", "url": "https://api.openai.com/v1/live/sessions", "session": config,
@@ -190,7 +190,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(decision["interval_ms"], 2000)
         self.assertEqual([choice["value"] for choice in decision["question"]["choices"]], list(EMOTIONS))
         live = GPTLiveProvider().configuration()
-        self.assertEqual([tool["name"] for tool in live["delegation"]["responses"]["tools"]], ["set_diagnostic_permission"])
+        self.assertEqual([tool["name"] for tool in live["delegation"]["responses"]["tools"]], ["set_diagnostic_permission", "leave_consultation"])
         self.assertIn("session.close", live["client"]["data_channel"]["allowed_client_events"])
         self.assertNotIn("set_patient_emotion", str(OpenAIProvider().configuration()))
 
@@ -210,6 +210,27 @@ class ConfigurationTests(unittest.TestCase):
                 config = provider.configuration("Selected patient with previous conversation")
                 self.assertIn("Selected patient with previous conversation", config["instructions"])
                 self.assertNotIn("Default", config["instructions"])
+
+    def test_voice_matches_persona_gender_for_both_providers(self):
+        with patch.dict(os.environ, {}, clear=True):
+            live, realtime = GPTLiveProvider(), OpenAIProvider()
+            self.assertEqual(live.configuration("Patient", "female")["audio"]["output"]["voice"], "nuri")
+            self.assertEqual(live.configuration("Patient", "male")["audio"]["output"]["voice"], "flitz")
+            self.assertEqual(realtime.configuration("Patient", "female")["audio"]["output"]["voice"], "marin")
+            self.assertEqual(realtime.configuration("Patient", "male")["audio"]["output"]["voice"], "cedar")
+        with patch.dict(os.environ, {"OPENAI_LIVE_VOICE_MALE": "custom-male"}, clear=True):
+            self.assertEqual(GPTLiveProvider().configuration("Patient", "male")["audio"]["output"]["voice"], "custom-male")
+
+    def test_default_persona_gender_selects_voice(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(GPTLiveProvider().configuration()["audio"]["output"]["voice"], "nuri")
+
+    def test_patient_can_leave_with_both_providers(self):
+        live = GPTLiveProvider().configuration("Patient")
+        self.assertIn("leave_consultation", live["delegation"]["responses"]["instructions"])
+        self.assertIn("walk out", live["instructions"])
+        realtime = OpenAIProvider().configuration("Patient")
+        self.assertIn("leave_consultation", [tool["name"] for tool in realtime["tools"]])
 
 
 if __name__ == "__main__":

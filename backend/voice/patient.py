@@ -10,7 +10,10 @@ the public card metadata (it is stripped from the prompt):
     age: 27
     summary: Juckende, gerötete Armbeugen seit drei Wochen.
     difficulty: 2
+    gender: female
     ---
+
+``gender`` (``female``/``male``, also ``weiblich``/``männlich``) selects a matching voice.
 
 Without front matter the name comes from the slug, the age from "<n> Jahre alt" and
 the summary from the heading's parenthesis. Files are re-read on every call, so new
@@ -26,6 +29,10 @@ _FILE = re.compile(r"^prompt_patient_(\d+)_([a-z0-9][a-z0-9-]*)$")
 _FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 _AGE = re.compile(r"(\d{1,3}) Jahre alt")
 _HEADING_NOTE = re.compile(r"^#\s.*\(([^)]+)\)\s*$", re.M)
+_GENDERS = {"female": "female", "weiblich": "female", "w": "female", "f": "female",
+            "male": "male", "männlich": "male", "maennlich": "male", "m": "male"}
+_GENDERS = {"female": "female", "weiblich": "female", "w": "female", "f": "female",
+            "male": "male", "männlich": "male", "maennlich": "male", "m": "male"}
 
 
 def _parse(path):
@@ -57,6 +64,7 @@ def _parse(path):
         "age": int(age) if str(age).isdigit() else 0,
         "summary": meta.get("summary") or (note.group(1) if note else ""),
         "difficulty": difficulty,
+        "gender": _GENDERS.get(meta.get("gender", "").strip().lower()),
     }
     return order, persona, prompt
 
@@ -82,6 +90,12 @@ def persona(persona_id):
 
 def persona_prompt(persona_id):
     return _load()[persona_id][1]
+
+
+def default_persona():
+    """Metadata of the first persona (used for voice sessions without a consultation), or None."""
+    loaded = _load()
+    return next(iter(loaded.values()))[0] if loaded else None
 
 
 def default_prompt():

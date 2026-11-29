@@ -23,6 +23,8 @@ const voiceLabel: Record<VoiceStatus, string> = {
 type Props = { consultation: Consultation; onChanged: () => void; onOpenSettings: () => void };
 type ChatEntry = TranscriptEntry | DiagnosticEvent | { key: string; emotion: Emotion; created_at: number };
 
+const isDiagnostic = (entry: ChatEntry): entry is DiagnosticEvent => "type" in entry && entry.type === "diagnostic";
+
 export default function ChatView({ consultation, onChanged, onOpenSettings }: Props) {
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [live, setLive] = useState<ChatEntry[]>([]);
@@ -39,6 +41,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   const [elapsed, setElapsed] = useState(consultation.elapsed_seconds);
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [patientLeft, setPatientLeft] = useState<string | null>(consultation.patient_left ? consultation.patient_left.reason : null);
   const client = useRef<VoiceClient | null>(null);
   const connection = useRef(0);
   const idleWaiters = useRef<(() => void)[]>([]);
@@ -100,8 +103,13 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     return () => { window.removeEventListener("pagehide", cleanup); cleanup(); };
   }, []);
 
+  // Once the patient has walked out and the call has ended, the conversation is over for good.
+  useEffect(() => {
+    if (patientLeft !== null && status === "idle" && !leaving) void finish();
+  }, [patientLeft, status]);
+
   function start() {
-    if (client.current || !audio.current) return;
+    if (client.current || !audio.current || patientLeft !== null) return;
     const key = readApiKey();
     if (!key.trim()) {
       setMissingKey(true);
@@ -131,7 +139,8 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
       if (client.current !== voice) return;
       setEmotion(event.emotion);
       setLive((previous) => [...previous, { key: `${index}:emotion:${event.decision_id}`, emotion: event.emotion, created_at: Date.now() / 1000 }]);
-    }, (update) => { if (client.current === voice) recordDiagnostic(update); });
+    }, (update) => { if (client.current === voice) recordDiagnostic(update); },
+    (reason) => { if (client.current === voice) setPatientLeft(reason); });
     client.current = voice;
     void voice.start(key, consultation.id);
   }
@@ -210,7 +219,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
               <p className="muted">Speak English. You can interrupt the patient at any time.</p>
             </div>
           )}
-          {entries.map((entry) => "type" in entry && entry.type === "diagnostic" ? (
+          {entries.map((entry) => isDiagnostic(entry) ? (
             <DiagnosticCard key={entry.key} event={entry} onOpen={setFinding} />
           ) : "emotion" in entry ? (
             <p key={entry.key} className="emotion-notice">Emotion updated: {entry.emotion}</p>
@@ -223,6 +232,12 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
           ))}
           <div ref={end} />
         </div>
+
+        {patientLeft !== null && (
+          <p className="banner error" role="status">
+            {firstName} has left the consultation{patientLeft ? `: ${patientLeft}` : "."} The conversation is over.
+          </p>
+        )}
 
         {error && (
           <p className="banner error" role="alert">
@@ -245,7 +260,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
             </div>}
           </div>
           <div className="voice-row">
-            <button type="button" className={`mic ${connected ? "on" : ""}`} disabled={leaving || status === "stopping"}
+            <button type="button" className={`mic ${connected ? "on" : ""}`} disabled={leaving || status === "stopping" || patientLeft !== null}
               onClick={() => (running ? client.current?.stop() : start())}
               aria-label={running ? "Pause conversation" : "Start conversation"}>
               {running

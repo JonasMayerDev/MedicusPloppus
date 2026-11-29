@@ -47,7 +47,8 @@ Edit `backend/.env` and restart the backend/container:
 ```dotenv
 VOICE_PROVIDER=gpt_live
 OPENAI_LIVE_MODEL=gpt-live-1.1
-OPENAI_LIVE_VOICE=stone
+OPENAI_LIVE_VOICE_FEMALE=nuri
+OPENAI_LIVE_VOICE_MALE=flitz
 OPENAI_LIVE_BACKEND_MODEL=gpt-6-luna
 ```
 
@@ -127,9 +128,20 @@ name: Mia Wagner
 age: 27
 summary: Seit drei Wochen stark juckende, gerötete Armbeugen.
 difficulty: 3
+gender: female
 ---
 # ROLLE: …
 ```
+
+`gender` (`female`/`male`) picks a matching voice: GPT Live `nuri`/`flitz` (German voices),
+Realtime `marin`/`cedar`, overridable via `OPENAI_LIVE_VOICE_FEMALE`/`_MALE` and
+`OPENAI_VOICE_FEMALE`/`_MALE`. Personas without a gender use `OPENAI_LIVE_VOICE` / `OPENAI_VOICE`.
+
+If the doctor provokes the patient too much, the patient may walk out: it says one angry
+farewell and calls `leave_consultation` (`POST /api/voice/sessions/{id}/leave`). The doctor's
+microphone is muted, the call ends once the farewell has been spoken, and the session moves
+to diagnosis. A consultation the patient has left can no longer be resumed. Each persona prompt
+defines its own limits.
 
 | Endpoint | Purpose |
 | --- | --- |

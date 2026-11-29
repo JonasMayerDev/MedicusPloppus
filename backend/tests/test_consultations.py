@@ -52,6 +52,21 @@ class ConsultationStoreTests(unittest.TestCase):
         with self.assertRaises(ConsultationError):
             self.store.update(id, diagnosis="changed later")
 
+    def test_patient_leaving_is_recorded_once_and_still_allows_finishing(self):
+        id = self.consultation["id"]
+        left = self.store.patient_left(id, "  Fühlt sich   beleidigt ", "v1:call1")
+        self.assertEqual(left["patient_left"]["reason"], "Fühlt sich beleidigt")
+        again = self.store.patient_left(id, "other", "v1:call2")
+        self.assertEqual(again["patient_left"]["request_id"], "v1:call1")
+        self.store.merge_transcript(id, "v1", [entry("live-assistant-1", "assistant", "Auf Wiedersehen!")])
+        self.assertEqual(self.store.get(id)["transcript"][-1]["text"], "Auf Wiedersehen!")
+        self.assertEqual(self.store.finish(id)["status"], DIAGNOSIS_PENDING)
+        with self.assertRaises(ConsultationError):
+            self.store.patient_left(id, "late", "v2:call1")
+
+    def test_persona_gender_comes_from_front_matter(self):
+        self.assertEqual(persona("mia-wagner")["gender"], "female")
+
     def test_transcripts_of_several_voice_connections_are_merged_in_order(self):
         id = self.consultation["id"]
         self.store.merge_transcript(id, "v1", [entry("live-user-1"), entry("live-assistant-1", "assistant", "Hi")])

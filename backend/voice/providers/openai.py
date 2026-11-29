@@ -2,19 +2,23 @@
 
 import os
 
-from backend.voice.patient import default_prompt
+from backend.voice.patient import default_persona, default_prompt
+from backend.voice.leave import LEAVE_INSTRUCTIONS, leave_tool
+from backend.voice.voices import voice_for
 from backend.diagnostics import CONSENT_INSTRUCTIONS, consent_tool
 
 
 class OpenAIProvider:
     name = "openai_realtime"
 
-    def configuration(self, instructions=None):
+    def configuration(self, instructions=None, gender=None):
+        if not instructions:
+            gender = (default_persona() or {}).get("gender")
         return {
             "type": "realtime",
             "model": os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1"),
-            "instructions": (instructions or default_prompt()) + "\n" + CONSENT_INSTRUCTIONS,
-            "tools": [consent_tool(strict=False)],
+            "instructions": (instructions or default_prompt()) + "\n" + CONSENT_INSTRUCTIONS + "\n" + LEAVE_INSTRUCTIONS,
+            "tools": [consent_tool(strict=False), leave_tool(strict=False)],
             "tool_choice": "auto",
             "output_modalities": ["audio"],
             "audio": {
@@ -26,7 +30,7 @@ class OpenAIProvider:
                         "create_response": True, "interrupt_response": True,
                     },
                 },
-                "output": {"voice": os.getenv("OPENAI_VOICE", "marin")},
+                "output": {"voice": voice_for(self.name, gender)},
             },
         }
 

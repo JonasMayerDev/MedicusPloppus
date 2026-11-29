@@ -61,6 +61,12 @@ class DiagnosticPermission(BaseModel):
     granted: StrictBool
 
 
+class PatientLeft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    call_id: str = Field(min_length=1, max_length=100)
+    reason: str = Field(default="", max_length=1000)
+
+
 class PerformDiagnostic(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action_id: str = Field(min_length=1, max_length=100)
@@ -155,6 +161,16 @@ async def diagnostic_permission(id: str, body: DiagnosticPermission):
                              body.action_id, f"{session.id}:{body.call_id}", granted=body.granted)
 
 
+@app.post("/api/voice/sessions/{id}/leave")
+async def patient_left(id: str, body: PatientLeft):
+    session = session_or_404(id)
+    if session.closed or not session.consultation_id:
+        raise HTTPException(409, "Leaving requires an active consultation voice session")
+    consultation = consultation_call(consultations.patient_left, session.consultation_id, body.reason,
+                                     f"{session.id}:{body.call_id}")
+    return {"patient_left": consultation["patient_left"]}
+
+
 @app.post("/api/consultations/{id}/diagnostics/perform")
 async def perform_diagnostic(id: str, body: PerformDiagnostic):
     return consultation_call(consultations.diagnostic_action, id, body.action_id, body.request_id)
@@ -178,10 +194,14 @@ async def create_session(body: CreateSession, response: Response):
     instructions = None
     initial_emotion = None
     simulation_context = []
+    gender = None
     if body.consultation_id:
         consultation = consultation_call(consultations.get, body.consultation_id)
         if consultation["status"] != IN_CONVERSATION:
             raise HTTPException(409, "This session is no longer in conversation")
+        if consultation.get("patient_left"):
+            raise HTTPException(409, "The patient has left the consultation. Finish the session to write your diagnosis.")
+        gender = (find_persona(consultation["persona_id"]) or {}).get("gender")
         try:
             instructions = resume_prompt(consultation["persona_id"], consultation["transcript"])
         except KeyError:
@@ -190,7 +210,7 @@ async def create_session(body: CreateSession, response: Response):
         instructions += diagnostic_context(consultation)
         simulation_context = [e["message"] for e in consultation.get("diagnostic_events", [])[-20:]]
     provider = create_provider()
-    config = provider.configuration(instructions)
+    config = provider.configuration(instructions, gender)
     try:
         session = store.create(provider.name, config, consultation_id=body.consultation_id)
     except ValueError as exc:

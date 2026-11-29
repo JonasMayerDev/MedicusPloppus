@@ -37,6 +37,7 @@ export type Consultation = ConsultationSummary & {
   diagnostic_events?: DiagnosticEvent[];
   diagnosis: string;
   next_steps: string;
+  patient_left?: { reason: string; created_at: number } | null;
 };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -59,6 +60,8 @@ export const api = {
   diagnostics: () => request<DiagnosticAction[]>("/api/diagnostics"),
   diagnosticPermission: (sessionId: string, body: { call_id: string; action_id: string; granted: boolean }, signal?: AbortSignal) =>
     request<DiagnosticUpdate>(`/api/voice/sessions/${sessionId}/diagnostics/permission`, { ...json("POST", body), signal }),
+  patientLeft: (sessionId: string, body: { call_id: string; reason: string }, signal?: AbortSignal) =>
+    request<{ patient_left: { reason: string; created_at: number } }>(`/api/voice/sessions/${sessionId}/leave`, { ...json("POST", body), signal }),
   performDiagnostic: (id: string, action_id: string, request_id: string) =>
     request<DiagnosticUpdate>(`/api/consultations/${id}/diagnostics/perform`, json("POST", { action_id, request_id })),
   personas: () => request<Persona[]>("/api/personas"),

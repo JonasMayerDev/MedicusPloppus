@@ -5,6 +5,11 @@ import { api } from "../api";
 import type { DiagnosticEvent, DiagnosticUpdate } from "../diagnostics";
 import type { EmotionDecisionEvent, FunctionCall, ProviderCommand, ProviderEvent, SessionEvent, SessionPlan, Timer, Transcript, VoiceStatus } from "./protocol";
 
+// After the patient walks out, the connection stays open until the farewell has been spoken.
+const LEAVE_FIRST_MS = 8000;
+const LEAVE_QUIET_MS = 3500;
+const LEAVE_MAX_MS = 20000;
+
 type ToolResponse = { pending: number; calls: number; complete: boolean; cancelled: boolean; continued: boolean };
 
 // Native WebRTC audio; backend traffic is configuration, transcripts and emotion changes.
@@ -33,6 +38,9 @@ export class VoiceClient {
   private closeTimer?: Timer;
   private iceCancel: (() => void) | null = null;
   private syncError = false;
+  private leaveRequested = false;
+  private leaveTimer?: Timer;
+  private leaveDeadline?: Timer;
   delivery: Promise<void> = Promise.resolve();
 
   constructor(
@@ -42,6 +50,7 @@ export class VoiceClient {
     private readonly audio: HTMLAudioElement,
     private readonly onEmotionChanged: (event: EmotionDecisionEvent) => void = () => {},
     private readonly onDiagnostic: (update: DiagnosticUpdate) => void = () => {},
+    private readonly onPatientLeft: (reason: string) => void = () => {},
   ) {}
 
   async start(apiKey: string, consultationId?: string): Promise<void> {
@@ -184,6 +193,7 @@ export class VoiceClient {
   }
 
   private publish(transcript: Transcript): void {
+    if (this.leaveRequested && transcript.role === "assistant" && !this.stopping) this.scheduleLeave();
     this.onTranscript(transcript);
     this.enqueue(`transcript:${transcript.item_id}`, transcript);
   }
@@ -257,6 +267,10 @@ export class VoiceClient {
     const timeout = setTimeout(abort, 10000);
     try {
       const args: unknown = JSON.parse(call.arguments);
+      if (call.name === "leave_consultation") {
+        result = await this.leave(call, args, controller.signal);
+        return;
+      }
       if (call.name !== "set_diagnostic_permission" || !isRecord(args) || Object.keys(args).length !== 2
           || typeof args.action_id !== "string" || typeof args.granted !== "boolean" || !this.plan) {
         throw new Error("Use set_diagnostic_permission with exactly action_id and granted (boolean).");
@@ -270,13 +284,38 @@ export class VoiceClient {
       result = { ok: true, action_id: args.action_id, granted: args.granted };
     } catch (error) {
       result = { ok: false, error: error instanceof Error ? error.message : "Permission could not be recorded" };
-      if (!this.closed && !this.stopping) this.onError("Could not confirm the permission update. Please retry the consent discussion.");
+      if (!this.closed && !this.stopping) {
+        this.onError(call.name === "leave_consultation" ? "Could not record that the patient left."
+          : "Could not confirm the permission update. Please retry the consent discussion.");
+      }
     } finally {
       clearTimeout(timeout);
       this.abort.signal.removeEventListener("abort", abort);
+      this.send({ type: live ? "response.item.create" : "conversation.item.create",
+        item: { type: "function_call_output", call_id: call.call_id, output: JSON.stringify(result) } });
     }
-    this.send({ type: live ? "response.item.create" : "conversation.item.create",
-      item: { type: "function_call_output", call_id: call.call_id, output: JSON.stringify(result) } });
+  }
+
+  /** The patient walks out: record it, mute the doctor, and hang up once the farewell is spoken. */
+  private async leave(call: FunctionCall, args: unknown, signal: AbortSignal): Promise<unknown> {
+    if (!isRecord(args) || typeof args.reason !== "string" || !this.plan) {
+      throw new Error("Use leave_consultation with exactly reason (string).");
+    }
+    const reason = args.reason;
+    await api.patientLeft(this.plan.session_id, { call_id: call.call_id, reason }, signal);
+    if (this.closed || this.stopping) return { ok: true };
+    this.leaveRequested = true;
+    this.microphone?.getAudioTracks().forEach((track) => { track.enabled = false; });
+    this.onPatientLeft(reason);
+    this.scheduleLeave(LEAVE_FIRST_MS);
+    this.leaveDeadline = setTimeout(() => this.stop(), LEAVE_MAX_MS);
+    return { ok: true, left: true,
+      note: "You have left. If you have not said your farewell yet, say one short angry goodbye now, then nothing more." };
+  }
+
+  private scheduleLeave(delay = LEAVE_QUIET_MS): void {
+    clearTimeout(this.leaveTimer);
+    this.leaveTimer = setTimeout(() => this.stop(), delay);
   }
 
   private enqueue(key: string, event: SessionEvent): void {
@@ -341,6 +380,8 @@ export class VoiceClient {
     clearTimeout(this.closeTimer);
     clearTimeout(this.disconnectTimer);
     clearTimeout(this.syncTimer);
+    clearTimeout(this.leaveTimer);
+    clearTimeout(this.leaveDeadline);
     this.abort.abort();
     this.iceCancel?.();
     this.releaseAudio();
