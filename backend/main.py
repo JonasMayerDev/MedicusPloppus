@@ -258,7 +258,7 @@ async def diagnostic_image(id: str, event_id: str, name: str):
 async def create_session(body: CreateSession, response: Response):
     response.headers["Cache-Control"] = "no-store"
     instructions = None
-    initial_emotion = None
+    initial_emotion = "neutral"
     simulation_context = []
     gender = None
     if body.consultation_id:

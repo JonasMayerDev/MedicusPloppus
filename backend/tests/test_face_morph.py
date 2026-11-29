@@ -171,16 +171,40 @@ class MorphAssetTests(unittest.TestCase):
         closed.write_bytes(b"replacement resting face")
         self.assertNotIn("speech", patient_appearance("mia-wagner"))
 
-    def test_default_portrait_can_speak_before_an_emotion_has_been_assessed(self):
+    def default_speech_fixture(self):
         mouth = self.image.parent / "mouth/open.png"
         mouth.parent.mkdir()
         mouth.write_bytes(b"default speaking fixture")
         metadata = mouth.with_suffix(".png.morph.json")
         metadata.write_text(json.dumps({"version": 1, "image": "open.png",
             "sha256": hashlib.sha256(mouth.read_bytes()).hexdigest()}))
+        return mouth
+
+    def test_default_portrait_can_speak_before_an_emotion_has_been_assessed(self):
+        mouth = self.default_speech_fixture()
         self.assertEqual(speech_image("mia-wagner", "face", "open"), mouth)
         self.assertIn("face", patient_appearance("mia-wagner")["speech"])
         self.assertIsNone(speech_image("mia-wagner", "default", "open"))
+
+    def test_uncalibrated_neutral_uses_the_complete_default_speaking_pair(self):
+        self.default_speech_fixture()
+        neutral = self.image.parents[1] / "neutral/face.png"
+        neutral.parent.mkdir()
+        neutral.write_bytes(b"old neutral placeholder without morph or mouth")
+        appearance = patient_appearance("mia-wagner")
+        self.assertEqual(appearance["emotions"]["neutral"], appearance["face"])
+        self.assertEqual(appearance["morphs"]["neutral"], appearance["morphs"]["face"])
+        self.assertEqual(appearance["speech"]["neutral"], appearance["speech"]["face"])
+
+        # A dedicated, calibrated neutral portrait still takes precedence.
+        neutral.with_suffix(".png.morph.json").write_text(json.dumps({
+            "version": 1, "image": neutral.name,
+            "sha256": hashlib.sha256(neutral.read_bytes()).hexdigest(),
+        }))
+        appearance = patient_appearance("mia-wagner")
+        self.assertIn("/appearance/neutral?", appearance["emotions"]["neutral"])
+        self.assertIn("/appearance/neutral/morph?", appearance["morphs"]["neutral"])
+        self.assertNotIn("neutral", appearance["speech"])
 
     @unittest.skipUnless(importlib.util.find_spec("fastapi") and importlib.util.find_spec("httpx"), "FastAPI not installed")
     def test_speech_http_routes_and_unknown_states(self):

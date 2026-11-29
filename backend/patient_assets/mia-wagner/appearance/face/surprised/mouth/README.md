@@ -1,5 +1,9 @@
 # surprised: speaking state
 
+This image has been revised to match the negative-surprise resting portrait.
+The current prompts and asset notes are in [../README.md](../README.md).
+The original generation prompt below describes the earlier, cheerful version.
+
 `open.png` was generated with the built-in imagegen tool using `../face.png` as the edit target. It is paired with the resting portrait; the app composites only the face region, preserving original hair and clothing. The adjacent precomputed morph metadata shares the global emotion mesh. These images stay local, as do the other patient portraits.
 
 ## Generation prompt

@@ -200,23 +200,6 @@ h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.
 .body-target.locked:hover, .body-target.locked:focus { fill: rgb(168 98 10 / 0.14); stroke: var(--amber); }
 .body-target[aria-disabled="true"] { cursor: default; pointer-events: none; }
 
-/* Draggable inset that switches between portrait and full body */
-.stage-mini {
-  position: absolute; left: 20px; bottom: 20px; z-index: 4; width: 140px; height: 180px; padding: 10px 10px 22px; cursor: grab;
-  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(18, 33, 31, 0.12); display: flex; align-items: flex-end; justify-content: center;
-  touch-action: none; user-select: none;
-}
-.stage-mini-face { width: min(400px, calc(100% - 40px)); height: min(320px, calc(100% - 40px)); }
-.stage-mini-face .face-figure { width: 100%; height: 100%; }
-.stage-mini:hover, .stage-mini:focus-visible { border-color: var(--accent); }
-.stage-mini:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.stage-mini.is-dragging { cursor: grabbing; box-shadow: 0 14px 36px rgb(18 33 31 / 0.22); }
-.stage-mini .figure { max-height: 100%; }
-.stage-mini > .figure { pointer-events: none; }
-.stage-mini-hint { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.stage-mini-label { position: absolute; left: 0; right: 0; bottom: 5px; text-align: center; font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
-
 /* Consultation */
 .consult { flex: 1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(360px, 0.8fr); min-height: 0; }
 .stage { position: relative; overflow: hidden; border-right: 1px solid var(--line); min-height: 0; }
@@ -271,6 +254,7 @@ h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.
 .stage-view .patient-art {
   filter: drop-shadow(0 18px 24px rgb(15 29 42 / 0.18)) drop-shadow(0 4px 6px rgb(15 29 42 / 0.12));
 }
+.body-face .patient-art { filter: none; }
 
 .frame-corners { position: absolute; inset: 12px; z-index: 2; pointer-events: none; }
 .frame-corners i { position: absolute; width: 18px; height: 18px; border: 0 solid rgb(10 124 116 / 0.45); }
@@ -603,8 +587,6 @@ h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.
   .stage-body { inset: 104px 12px 100px; }
   .body-hint { bottom: 80px; }
   .chat-log { min-height: 320px; }
-  .stage-mini { width: 96px; height: 124px; }
-  .stage-mini-face { width: min(280px, calc(100% - 40px)); height: min(224px, calc(100% - 40px)); }
 }
 @media (max-width: 760px) {
   .eval-grid { grid-template-columns: 1fr; }

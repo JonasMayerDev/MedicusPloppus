@@ -10,8 +10,9 @@ def decision_configuration(patient_text="", initial_emotion=None):
         "model": os.getenv("OPENAI_EMOTION_MODEL", "gpt-6-luna"),
         "interval_ms": 2000,
         "min_dwell_ms": 8000,
+        "min_emotion_probability": 0.65,
         "patient_text": patient_text,
-        "initial_emotion": initial_emotion,
+        "initial_emotion": initial_emotion or "neutral",
         "question": {
             "type": "choice",
             "name": "patient_emotion",
@@ -20,23 +21,36 @@ def decision_configuration(patient_text="", initial_emotion=None):
                 "Recreate this particular patient's emotions as realistically as possible. "
                 "Follow the supplied patient text: personality, fears, circumstances and "
                 "medical history should shape how this person reacts to the student's words. "
-                "Neutral is the resting state for plain, matter-of-fact talk: answering routine "
-                "questions, listening, small talk without any emotional content. But the patient "
-                "is a real, reactive person: as soon as the student's words or actions or the "
-                "patient's own reply carry an emotional charge, show the fitting emotion right away. "
-                "An insult, mockery, condescension, an embarrassing remark or touching without "
-                "consent makes the patient angry (or sad if it hurts deeply); a rude or dismissive "
-                "tone is angry or disappointed; scary news or a frightening procedure is fearful; "
-                "talking about something painful in her life is sad; good news, a joke she enjoys "
-                "or real reassurance is happy; doubt about an explanation is skeptical; a pressed "
-                "sore spot is pain. If the patient herself sounds annoyed, upset, teary, amused or "
-                "relieved, follow that. "
+                "Neutral is the resting state when no particular feeling is evident, not a target "
+                "for how much of the consultation must remain neutral. "
+                "Use neutral for answering routine questions, listening, discussing symptoms matter-of-factly, "
+                "polite small talk and ordinary explanations or reassurances that do not elicit an expressed emotional reaction. "
+                "A friendly voice, a greeting, a question about pain or an illness mentioned in the history "
+                "does not by itself justify happy, nervous, pain or sad. Do not turn every conversational "
+                "nuance into an expression change. When there is no identifiable feeling, choose neutral. "
+                "Choose a non-neutral emotion for a recognizable CURRENT reaction supported by "
+                "the patient's words or the latest interaction in the context of her profile. "
+                "Mild worry, unease, doubt, disappointment, hope or relief are enough when evident; "
+                "the patient need not name the feeling, express it intensely or repeat it across replies. "
+                "For example, 'Could this be something serious?' can show nervousness, "
+                "'Will that really help?' can show skepticism, and 'That puts my mind at ease' "
+                "can show happy relief. Interpret these in context; a factual clarification alone stays neutral. "
+                "If feelings overlap, choose the best-supported one rather than automatically defaulting "
+                "to neutral. Do not confuse the topic with the emotion. "
+                "A direct insult, clear mockery or touching without "
+                "consent can justify anger (or sadness if it hurts deeply); a clearly rude or dismissive "
+                "tone may be angry or disappointed if the patient is clearly affected; frightening news "
+                "may cause fearful; clear grief is sad; explicit joy or clearly expressed relief is happy. "
+                "A question seeking clarification is usually neutral, not skeptical. Choose pain only "
+                "for pain the patient is currently experiencing or a newly painful examination. "
                 "Emotional stability: keep the previous emotion through small fluctuations and "
                 "single ambiguous sentences. Switch to a different non-neutral emotion only when the "
-                "new feeling is clearly established, never back and forth between similar emotions. "
-                "Fading back: emotions wear off as the conversation goes on. Once the last three or "
-                "four exchanges have been calm and ordinary, return to neutral, even after a strong "
-                "emotion. Anger fades a bit more slowly, faster after a sincere apology. "
+                "new feeling is better supported by the latest exchange; one meaningful reaction can be enough. "
+                "Avoid back and forth switches between similar emotions on ambiguous evidence. "
+                "A routine follow-up does not by itself erase a still-relevant feeling. "
+                "Fading back: once the trigger has passed and the patient has returned to a calm, ordinary "
+                "exchange, return to neutral. Do not keep an emotion alive just because it appears earlier "
+                "in the transcript or simulation-event history. A sincere apology can resolve anger. "
                 "Prefer plausible, proportionate reactions and natural emotional continuity; "
                 "do not invent dramatic mood swings or change emotions just to vary the display. "
                 "Use the patient profile, recent conversation and previous emotion as evidence. "
@@ -49,12 +63,12 @@ def decision_configuration(patient_text="", initial_emotion=None):
                 "unmet expectation, skepticism from anger, and hopeful anticipation from present "
                 "joy or relief. Choose pain only for physical pain evident in the conversation, "
                 "not merely because the patient is ill. Illness alone does not imply sadness. "
-                "Calm, friendly routine talk is neutral; warmth, laughter or relief is happy. "
+                "Calm, friendly routine talk is neutral; expressed pleasure, laughter or relief is happy. "
                 "Choose dead ONLY if the simulation explicitly establishes that "
                 "this patient has died, never for hypothetical death, quoted speech or insults."
             ),
             "choices": [
-                {"value": "neutral", "description": "resting state: plain, matter-of-fact conversation without emotional content."},
+                {"value": "neutral", "description": "Calm, ordinary, friendly or matter-of-fact talk with no identifiable current feeling; mild recognizable feelings belong to their matching emotion."},
                 {"value": "happy", "description": "pleased, amused, joyful, reassured or relieved."},
                 {"value": "sad", "description": "sad, grieving, emotionally hurt or sorrowful."},
                 {"value": "angry", "description": "frustrated, offended, irritated or feeling dismissed."},
@@ -63,7 +77,7 @@ def decision_configuration(patient_text="", initial_emotion=None):
                 {"value": "hopeful", "description": "cautiously optimistic and anticipating improvement or help."},
                 {"value": "pain", "description": "experiencing physical pain or bodily discomfort."},
                 {"value": "nervous", "description": "uncertain, uneasy, apprehensive or socially tense without a concrete threat."},
-                {"value": "surprised", "description": "reacting to unexpected new information or an unexpected action."},
+                {"value": "surprised", "description": "a clear startled, dismayed reaction to unexpected, unwelcome news or an inappropriate action; not routine new information."},
                 {"value": "disappointed", "description": "let down by an unmet expectation or unhelpful response."},
                 {"value": "dead", "description": "The simulated patient is explicitly established to have died."},
             ],

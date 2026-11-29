@@ -1,10 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { EmotionMonitor } from "../src/voice/emotion";
-import type { Emotion, EmotionDecisionEvent, Transcript } from "../src/voice/protocol";
+import type { Emotion, EmotionDecisionConfig, EmotionDecisionEvent, Transcript } from "../src/voice/protocol";
 import { cleanup, deferred, emotionConfig, stubGlobal } from "./browser";
 
-function setup(initialEmotion: Emotion | null = null) {
+function setup(initialEmotion: Emotion | null = null, configuration: Partial<EmotionDecisionConfig> = {}) {
   const changes: EmotionDecisionEvent[] = [];
   const errors: string[] = [];
   const transcripts: Transcript[] = [];
@@ -17,7 +17,7 @@ function setup(initialEmotion: Emotion | null = null) {
     return Response.json(result, { status });
   };
   stubGlobal("fetch", fetcher);
-  const monitor = new EmotionMonitor("browser-key", { ...emotionConfig, patient_text: "Alex, 42, coughing", initial_emotion: initialEmotion },
+  const monitor = new EmotionMonitor("browser-key", { ...emotionConfig, patient_text: "Alex, 42, coughing", initial_emotion: initialEmotion, ...configuration },
     () => transcripts, (event) => changes.push(event), (message) => errors.push(message));
   cleanup(() => monitor.stop());
   monitor.start();
@@ -27,7 +27,8 @@ function setup(initialEmotion: Emotion | null = null) {
     if (index < 0) transcripts.push(entry); else transcripts[index] = entry;
   }
   return { monitor, changes, errors, transcripts, requests, text, fetcher,
-    answer: (choice: string) => { result = { answers: [{ type: "choice", name: "patient_emotion", choice }] }; },
+    answer: (choice: string, probability?: number) => { result = { answers: [{ type: "choice", name: "patient_emotion", choice,
+      ...(probability === undefined ? {} : { probabilities: [{ value: choice, probability }] }) }] }; },
     response: (body: unknown, code = 200) => { result = body; status = code; } };
 }
 
@@ -45,7 +46,7 @@ test("Empty/unchanged text is skipped; patient context and partial speech are se
   assert.equal(body.model, "gpt-6-luna");
   assert.deepEqual(body.questions, [emotionConfig.question]);
   assert.equal(input.patient, "Alex, 42, coughing");
-  assert.equal(input.previous_emotion, null);
+  assert.equal(input.previous_emotion, "neutral");
   assert.equal(input.conversation[0].speaker, "student");
   assert.equal(input.conversation[0].partial, true);
   await s.monitor.evaluate();
@@ -66,6 +67,54 @@ test("Only emotion changes emit events and previous emotion is preserved in cont
   assert.deepEqual(s.changes.map((event) => event.sequence), [1, 2]);
   const body = JSON.parse(String(s.requests[2].body)) as { input: string };
   assert.equal((JSON.parse(body.input) as { previous_emotion: string }).previous_emotion, "sad");
+});
+
+test("Ambiguous emotions keep the default face; clear evidence still triggers an expression", async () => {
+  const s = setup("neutral", { min_emotion_probability: 0.8 });
+  s.text("How long has the rash been there?");
+  s.answer("nervous", 0.55);
+  await s.monitor.evaluate();
+  assert.deepEqual(s.changes, []);
+  s.text("You are being ridiculous.");
+  s.answer("angry", 0.94);
+  await s.monitor.evaluate();
+  assert.equal(s.changes[0].emotion, "angry");
+});
+
+test("Returning to neutral respects the hold timer and retries unchanged input after it expires", async (t) => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const s = setup("neutral", { min_emotion_probability: 0.8, min_dwell_ms: 8000 });
+  s.text("That insult really upset me", "a1", "assistant");
+  s.answer("angry", 0.95);
+  await s.monitor.evaluate();
+  s.text("Thank you for apologising. Let's carry on calmly.", "a1", "assistant");
+  s.answer("neutral", 0.99);
+  now += 7999;
+  await s.monitor.evaluate();
+  assert.deepEqual(s.changes.map((event) => event.emotion), ["angry"]);
+  now += 1;
+  await s.monitor.evaluate();
+  assert.deepEqual(s.changes.map((event) => event.emotion), ["angry", "neutral"]);
+});
+
+test("Anger and pain can still interrupt the hold timer", async (t) => {
+  t.mock.method(Date, "now", () => 100000);
+  const s = setup("neutral", { min_dwell_ms: 8000 });
+  for (const emotion of ["happy", "angry", "pain"]) {
+    s.text(`Current feeling: ${emotion}`, "a1", "assistant");
+    s.answer(emotion);
+    await s.monitor.evaluate();
+  }
+  assert.deepEqual(s.changes.map((event) => event.emotion), ["happy", "angry", "pain"]);
+});
+
+test("Missing emotion probabilities conservatively retain the default when the evidence threshold is enabled", async () => {
+  const s = setup("neutral", { min_emotion_probability: 0.8 });
+  s.text("Hello");
+  s.answer("surprised");
+  await s.monitor.evaluate();
+  assert.deepEqual(s.changes, []);
 });
 
 test("A resumed consultation starts with its saved emotion and does not emit a duplicate", async () => {

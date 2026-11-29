@@ -1,5 +1,13 @@
 # Mia: expression variants
 
+The default portrait has since been replaced with a non-smiling neutral resting
+face and matching speaking state. See [the neutral default notes](default/README.md).
+The ten variants below were originally generated from the earlier smiling base.
+
+The surprise pair has since been revised from cheerful amazement to negative
+surprise. See [the current surprise prompts](surprised/README.md); the prompt
+below for that expression documents its original generation.
+
 Generated with the built-in image_gen tool (identity-preserve edit mode), one emotion per call, always using `default/face.png` as the edit target. Original framing: 1312×1199, transparent RGBA. Pain was refined once to replace an overly smiling grimace with a clear closed-mouth wince.
 
 The application keeps the original hair, clothing, outline and framing, and overlays only a softly masked inner-face region. Generated full portraits can contain small non-face variations; the UI mask prevents those from jumping between expressions. The previous expression stays visible until the next image loads. The default image is unchanged. Regenerate the variants and check the mask if changing the original portrait/framing.
@@ -13,7 +21,7 @@ for regeneration and the `#/morph-preview` page for a manual comparison.
 
 | Display label | Saved image |
 | --- | --- |
-| Neutral (Grundzustand) | `neutral/face.png` (vorläufig eine Kopie von `hopeful`, bitte durch ein echtes neutrales Bild ersetzen) |
+| Neutral (Grundzustand) | `default/face.png` mit `default/mouth/open.png`; der alte unkalibrierte Platzhalter in `neutral/` wird bei vorhandenen Standard-Morph-Daten durch dieses vollständige Paar ersetzt. |
 | Freude | `happy/face.png` |
 | Trauer | `sad/face.png` |
 | Wut | `angry/face.png` |

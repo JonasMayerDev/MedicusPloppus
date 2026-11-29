@@ -108,24 +108,13 @@ function ExpressionMask({ id }: { id: string }) {
   );
 }
 
-/** The masked inner face; the previous expression stays visible until the next one has loaded. */
-function ExpressionLayers({ url, maskId, onError }: { url: string; maskId: string; onError: () => void }) {
-  const [shown, setShown] = useState<string>();
-  const photo = { width: FACE_W, height: FACE_H, preserveAspectRatio: "xMidYMax meet", mask: `url(#${maskId})` };
-  return <>
-    {shown && shown !== url && <image href={shown} {...photo} />}
-    <image key={url} href={url} {...photo} opacity={shown === url ? 1 : 0} onLoad={() => setShown(url)} onError={onError} />
-  </>;
-}
-
-export function BodyFigure({ onExamine, permissions = {}, disabled = false, appearance, personaId, emotion = null }: {
+export function BodyFigure({ onExamine, permissions = {}, disabled = false, appearance, personaId, emotion = null,
+  talking = false, speechOpening, speechActive = false }: {
   onExamine?: (actionId: string) => void; permissions?: Record<string, boolean>; disabled?: boolean; appearance?: PatientAppearance; personaId?: string;
-  emotion?: Emotion | null;
+  emotion?: Emotion | null; talking?: boolean; speechOpening?: RefObject<number>; speechActive?: boolean;
 }) {
   const image = useAppearanceImage([appearance?.body]);
   const miaImage = !!image.url && personaId === "mia-wagner";
-  // The portrait's face (with the live expression) replaces the static face of the full-body image.
-  const face = useAppearanceImage([emotion ? appearance?.emotions[emotion] : undefined, appearance?.face]);
   const maskId = `body-expression-${useId().replaceAll(":", "")}`;
   const targets = image.url ? miaImage ? MIA_TARGETS : PHOTO_TARGETS : DRAWING_TARGETS;
   return (
@@ -134,9 +123,17 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
       <g className="patient-art">
       {image.url ? <>
         <image key={image.url} href={image.url} x="-75" y="-8.333333" width="350" height="466.666667" preserveAspectRatio="xMidYMid meet" onError={image.onError} />
-        {miaImage && face.url && <g className="body-face" transform={`${MIA_BODY_FRAME} ${MIA_PORTRAIT_ON_BODY}`}>
+        {miaImage && appearance?.face && <g className="body-face" aria-hidden="true" transform={`${MIA_BODY_FRAME} ${MIA_PORTRAIT_ON_BODY}`}>
           <ExpressionMask id={maskId} />
-          <ExpressionLayers url={face.url} maskId={maskId} onError={face.onError} />
+          <g mask={`url(#${maskId})`}>
+            {/* Slice removes the portrait's top letterbox padding and maps its
+                original pixels onto the existing full-body face registration. */}
+            <svg width={FACE_W} height={FACE_H} viewBox="0 0 320 360" preserveAspectRatio="xMidYMax slice"
+              style={{ overflow: "hidden" }}>
+              <FaceFigure appearance={appearance} personaId={personaId} emotion={emotion} talking={talking}
+                speechOpening={speechOpening} speechActive={speechActive} />
+            </svg>
+          </g>
         </g>}
       </> : <>
       <line className="midline" x1="100" y1="8" x2="100" y2="440" />

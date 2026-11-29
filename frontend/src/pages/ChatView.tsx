@@ -6,7 +6,6 @@ import StatusBadge from "../components/StatusBadge";
 import MoodBadge from "../components/MoodBadge";
 import DiagnosticCard from "../components/DiagnosticCard";
 import DiagnosticGallery from "../components/DiagnosticGallery";
-import PatientPreview from "../components/PatientPreview";
 import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "../diagnostics";
 import { formatDuration } from "../format";
 import { navigate, paths } from "../router";
@@ -223,12 +222,8 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   const figure = view === "face"
     ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
       speechOpening={patientOpening} speechActive={patientAudioActive} />
-    : <BodyFigure emotion={emotion} onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving}
-      appearance={consultation.appearance} personaId={consultation.persona_id} />;
-  const mini = view === "face"
-    ? <BodyFigure emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
-    : <FaceFigure closeUp talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id}
-      speechOpening={patientOpening} speechActive={patientAudioActive} />;
+    : <BodyFigure emotion={emotion} talking={patientTalking} onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving}
+      appearance={consultation.appearance} personaId={consultation.persona_id} speechOpening={patientOpening} speechActive={patientAudioActive} />;
   const persona = consultation.persona;
   const referrals = diagnosticActions.filter((action) => action.kind === "referral");
   const ended = patientLeft !== null;
@@ -277,10 +272,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         </div>
         <span className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></span>
         {view === "body" && <p className="body-hint">Select a body area to examine. Ask for consent first.</p>}
-        <PatientPreview face={view === "body"} onSwitch={() => setView(view === "face" ? "body" : "face")}
-          label={view === "face" ? "Show full body view" : "Show face view"}>
-          {mini}
-        </PatientPreview>
         {finding && <DiagnosticGallery key={finding.id} event={finding} onClose={() => setFinding(null)} />}
       </section>
 

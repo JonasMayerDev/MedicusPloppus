@@ -1,5 +1,9 @@
 # default: speaking state
 
+The default pair has since been replaced by a calm, non-smiling neutral portrait
+and its matching speaking state. Current prompts are in [../README.md](../README.md).
+The generation prompt below describes the earlier smiling version.
+
 `open.png` was generated with the built-in imagegen tool using `../face.png` as the edit target. It is paired with the resting portrait; the app composites only the face region, preserving original hair and clothing. The adjacent precomputed morph metadata shares the global emotion mesh. These images stay local, as do the other patient portraits.
 
 ## Generation prompt

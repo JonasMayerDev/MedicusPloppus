@@ -114,4 +114,11 @@ def patient_appearance(persona_id):
                                "morph": f"{prefix}/morph?v={metadata.stat().st_mtime_ns}"}
     if speech:
         appearance["speech"] = speech
+    # An uncalibrated neutral placeholder must not disable the working default
+    # portrait's animation. Alias the whole pair so image, mesh and mouth match.
+    if "neutral" not in morphs and "face" in morphs:
+        appearance["emotions"]["neutral"] = appearance["face"]
+        morphs["neutral"] = morphs["face"]
+        if "face" in speech:
+            speech["neutral"] = speech["face"]
     return appearance

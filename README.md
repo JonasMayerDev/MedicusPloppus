@@ -84,6 +84,22 @@ including previous conversation when resuming. Classification instructions ask
 for realistic reactions consistent with this person's personality, fears and
 medical situation, with proportionate changes and emotional continuity.
 
+`neutral` is the default resting state and uses the standard face when no neutral
+variant is supplied. Routine questions and polite conversation normally stay
+neutral, while recognizable mild worry, doubt, hope or relief can show an emotion
+without the patient explicitly naming or repeating the feeling. A routine
+follow-up does not erase a still-relevant feeling. A non-neutral result must
+have a reported choice probability of at least `min_emotion_probability: 0.65`;
+weaker or missing probabilities fall back to neutral. This score is a model
+estimate, not a guarantee of correct classification. The eight-second dwell time
+limits switches between moods, including a return to neutral.
+Clear anger or pain can still interrupt that hold. Existing sessions need a new
+voice connection to receive the updated policy.
+
+The surprised resting and speaking portraits now depict an unwelcome surprise.
+Their exact generation prompts are in
+[the surprise asset notes](backend/patient_assets/mia-wagner/appearance/face/surprised/README.md).
+
 Choices include `happy`, `sad`, `angry`, `fearful`,
 `skeptical`, `hopeful`, `pain`, `nervous`, `surprised` and `disappointed`. The legacy
 `dead` state requires an explicitly established death in the simulation. Changes update the badge, the patient portrait's expression,
@@ -112,7 +128,7 @@ start a new voice connection after updating the supported emotions.
 ## Patient speech animation
 
 Mia's ten living expressions and default portrait each have an AI-generated open
-speech state. The main face and draggable face inset animate from the **remote
+speech state. The portrait and registered face overlay in the full-body view animate from the **remote
 patient audio track only**, using local Web Audio energy analysis. The user's
 microphone and transcript timing do not drive the mouth. Silence, Stop and
 muted/paused playback restore the resting expression; `dead` disables speech.
