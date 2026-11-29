@@ -1,7 +1,15 @@
 import { EMOTIONS, isRecord } from "./protocol";
 import type { Emotion, EmotionDecisionConfig, EmotionDecisionEvent, Timer, Transcript } from "./protocol";
 
-export const EMOTION_ICONS: Record<Emotion, string> = { sad: "😢", angry: "😠", happy: "🙂", dead: "💀" };
+export const EMOTION_ICONS: Record<Emotion, string> = {
+  happy: "🙂", sad: "😢", angry: "😠", fearful: "😨", skeptical: "🤨", hopeful: "🌤️",
+  pain: "😣", nervous: "😟", surprised: "😮", disappointed: "😞", dead: "💀",
+};
+export const EMOTION_LABELS: Record<Emotion, string> = {
+  happy: "Freude", sad: "Trauer", angry: "Wut", fearful: "Angst", skeptical: "Skeptisch",
+  hopeful: "Hoffnung", pain: "Schmerzen", nervous: "Unsicher/Nervös", surprised: "Überraschung",
+  disappointed: "Enttäuscht", dead: "Verstorben",
+};
 
 export class EmotionMonitor {
   private timer?: ReturnType<typeof setInterval>;

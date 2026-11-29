@@ -1,5 +1,5 @@
 // Transparent patient images with SVG fallbacks and the same examination targets.
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { PatientAppearance } from "../api";
 import type { Emotion } from "../voice/protocol";
 
@@ -67,15 +67,29 @@ const PHOTO_TARGETS = [
   { id: "left_leg", path: "M98 244L154 233L154 260L144 314L144 379L135 433L144 458L109 458L112 433L110 379L106 314Z" },
 ];
 
+// Mia's fullbody.png: coordinates in the original 1086×1448 image.
+const MIA_TARGETS = [
+  { id: "head", path: "M419 165a133 135 0 1 0 266 0a133 135 0 1 0-266 0" },
+  { id: "chest", path: "M446 319L656 319L674 477L425 477Z" },
+  { id: "abdomen", path: "M425 480L674 480L674 553L692 654L655 671L456 671L398 687L421 608Z" },
+  { id: "right_arm", path: "M424 319L366 365L347 472L338 578L335 624L328 697L328 746L369 751L391 680L408 613L435 532L451 397Z" },
+  { id: "left_arm", path: "M664 319L717 352L742 458L755 570L751 620L755 697L752 746L714 746L698 681L684 618L665 543L656 404Z" },
+  { id: "right_leg", path: "M399 690L547 690L545 823L532 965L519 1118L505 1345L505 1411L489 1438L406 1438L406 1411L424 1347L405 1157L410 1027L410 941L398 816Z" },
+  { id: "left_leg", path: "M551 690L692 682L702 804L683 943L678 1086L676 1203L660 1345L681 1407L682 1438L585 1438L583 1409L590 1345L574 1190L565 1050L557 939L550 834Z" },
+  { id: "right_hand", path: "M329 741L369 748L381 789L386 820L380 844L370 833L371 857L376 870L369 883L350 869L333 846L322 811Z" },
+  { id: "left_hand", path: "M714 742L752 743L760 793L757 830L741 859L719 879L708 875L711 861L719 842L706 849L695 844L700 809L704 776Z" },
+];
+
 const DRAWING_TARGETS = BODY_TARGETS.map((target) => ({ id: target.id,
   path: `M${target.x - target.rx} ${target.y}a${target.rx} ${target.ry} 0 1 0 ${2 * target.rx} 0a${target.rx} ${target.ry} 0 1 0 ${-2 * target.rx} 0`,
 }));
 
-export function BodyFigure({ onExamine, permissions = {}, disabled = false, appearance }: {
-  onExamine?: (actionId: string) => void; permissions?: Record<string, boolean>; disabled?: boolean; appearance?: PatientAppearance;
+export function BodyFigure({ onExamine, permissions = {}, disabled = false, appearance, personaId }: {
+  onExamine?: (actionId: string) => void; permissions?: Record<string, boolean>; disabled?: boolean; appearance?: PatientAppearance; personaId?: string;
 }) {
   const image = useAppearanceImage([appearance?.body]);
-  const targets = image.url ? PHOTO_TARGETS : DRAWING_TARGETS;
+  const miaImage = !!image.url && personaId === "mia-wagner";
+  const targets = image.url ? miaImage ? MIA_TARGETS : PHOTO_TARGETS : DRAWING_TARGETS;
   return (
     <svg className="figure body-figure" viewBox="0 0 200 450" role={onExamine ? "group" : "img"} aria-label="Full-body view of the patient">
       <g transform={image.url ? "translate(0,-8.333333)" : undefined}>
@@ -89,6 +103,7 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
       <text className="side" x="166" y="30">L</text>
       </>}
       </g>
+      <g transform={miaImage ? "translate(-75,-8.333333) scale(0.3222836096)" : undefined}>
       {onExamine && targets.map((target) => <path key={target.id}
         className={`body-target ${permissions[target.id] ? "permitted" : "locked"}`}
         d={target.path}
@@ -99,20 +114,41 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
         <title>{target.id.replaceAll("_", " ")} · {permissions[target.id] ? "permission granted" : "ask permission first"}</title>
       </path>)}
       </g>
+      </g>
     </svg>
   );
 }
 
-export function FaceFigure({ talking = false, emotion = null, appearance }: {
-  talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance;
+export function FaceFigure({ talking = false, emotion = null, appearance, personaId }: {
+  talking?: boolean; emotion?: Emotion | null; appearance?: PatientAppearance; personaId?: string;
 }) {
   const emotionalImage = emotion ? appearance?.emotions[emotion] : undefined;
   const image = useAppearanceImage([emotionalImage, appearance?.face]);
+  const original = useAppearanceImage([appearance?.face]);
+  const [shownExpression, setShownExpression] = useState<string>();
+  const maskId = `expression-${useId().replaceAll(":", "")}`;
+  const blendExpression = personaId === "mia-wagner" && image.url === emotionalImage && !!image.url && !!original.url;
   const description = image.url && image.url === emotionalImage ? `Portrait of the patient: ${emotion}` : "Standard portrait of the patient";
   return (
-    <svg className="figure face-figure" viewBox="0 0 320 360" role="img" aria-label={description}>
+    <svg className="figure face-figure" viewBox="0 0 320 360" preserveAspectRatio="xMidYMax meet" role="img" aria-label={description}>
+      {blendExpression && <defs>
+        <filter id={`${maskId}-soft`}><feGaussianBlur stdDeviation="7" /></filter>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="360">
+          <svg width="320" height="360" viewBox="0 0 1312 1199" preserveAspectRatio="xMidYMax meet">
+            <path fill="white" filter={`url(#${maskId}-soft)`}
+              d="M510 210C560 165 780 160 853 215C892 260 912 345 904 430C913 520 875 652 810 704C748 755 617 755 550 700C477 641 447 529 451 440C450 344 470 258 510 210Z" />
+          </svg>
+        </mask>
+      </defs>}
       <g className="patient-art">
-      {image.url ? <image key={image.url} href={image.url} x="0" y="0" width="320" height="360" preserveAspectRatio="xMidYMid meet" onError={image.onError} /> : <>
+      {blendExpression ? <>
+        <image href={original.url} width="320" height="360" preserveAspectRatio="xMidYMax meet" onError={original.onError} />
+        {shownExpression && shownExpression !== image.url && <image href={shownExpression} width="320" height="360"
+          preserveAspectRatio="xMidYMax meet" mask={`url(#${maskId})`} />}
+        <image key={image.url} href={image.url} width="320" height="360" preserveAspectRatio="xMidYMax meet"
+          mask={`url(#${maskId})`} opacity={shownExpression === image.url ? 1 : 0}
+          onLoad={() => setShownExpression(image.url)} onError={image.onError} />
+      </> : image.url ? <image key={image.url} href={image.url} x="0" y="0" width="320" height="360" preserveAspectRatio="xMidYMax meet" onError={image.onError} /> : <>
       <path className="skin" d="M36 360 C46 306 96 284 132 276 L188 276 C224 284 274 306 284 360 Z" />
       <path className="skin" d="M134 222 L131 276 C146 292 174 292 189 276 L186 222 Z" />
       <path className="skin" d="M106 128 C95 122 90 140 97 154 C100 160 106 161 109 158" />

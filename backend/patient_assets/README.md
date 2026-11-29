@@ -13,10 +13,21 @@ mia-wagner/
         ├── happy/      # Optional face for this emotion
         ├── sad/
         ├── angry/
-        └── dead/
+        ├── fearful/    # Angst
+        ├── skeptical/  # Skeptisch
+        ├── hopeful/    # Hoffnung
+        ├── pain/       # Schmerzen
+        ├── nervous/    # Unsicher/Nervös
+        ├── surprised/  # Überraschung
+        ├── disappointed/ # Enttäuscht
+        └── dead/       # Legacy state
 ```
 
 The face uses the current emotion's image, then falls back to `face/default/`.
+Mia's ten generated variants are present at `{emotion}/face.png`; see
+[mapping and exact generation prompts](mia-wagner/appearance/face/README.md).
+Her UI layers only the expression region over the default image, keeping all
+hair, clothing and transparent silhouette pixels stable during switches.
 Missing or failed default images fall back to the standard SVG drawing. Missing
 body images fall back to the body drawing. Transparency and aspect ratio are
 preserved; no white silhouette is drawn behind a supplied image. These images
@@ -28,6 +39,9 @@ Use the same centered, front-facing pose and framing for replacement images.
 Image and examination targets share one SVG coordinate frame; hand, arm and leg
 regions are calibrated in `PatientFigure.tsx` (`PHOTO_TARGETS`). Different poses
 or padding require updating those targets. The SVG fallback has separate regions.
+Mia Wagner uses her own `MIA_TARGETS`, calibrated directly in the 1086×1448 pixel
+coordinates of `mia-wagner/appearance/body/fullbody.png`. Her standard face belongs
+in `mia-wagner/appearance/face/default/`, not directly in `appearance/face/`.
 Face images share a 320:360 reference frame. Keep face framing consistent across
 emotions to avoid jumps when images switch.
 

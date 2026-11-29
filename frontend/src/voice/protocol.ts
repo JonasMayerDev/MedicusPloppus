@@ -12,7 +12,7 @@ export type VoiceStatus = "idle" | "connecting" | "listening" | "speaking" | "st
 export type Provider = "gpt_live" | "openai_realtime";
 export type Role = Transcript["role"];
 export type Timer = ReturnType<typeof setTimeout>;
-export const EMOTIONS = ["sad", "angry", "happy", "dead"] as const;
+export const EMOTIONS = ["happy", "sad", "angry", "fearful", "skeptical", "hopeful", "pain", "nervous", "surprised", "disappointed", "dead"] as const;
 export type Emotion = typeof EMOTIONS[number];
 export type EmotionDecisionEvent = {
   type: "emotion.updated";

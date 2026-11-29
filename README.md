@@ -83,9 +83,10 @@ including previous conversation when resuming. Classification instructions ask
 for realistic reactions consistent with this person's personality, fears and
 medical situation, with proportionate changes and emotional continuity.
 
-Choices are `sad`, `angry`, `happy`, `dead`. With these four choices, `happy` also
-covers calm/neutral conversation; `dead` requires an explicitly established death
-in the simulation. Changes update the badge, the patient portrait's expression,
+Choices include Freude (`happy`), Trauer (`sad`), Wut (`angry`), Angst (`fearful`),
+Skeptisch (`skeptical`), Hoffnung (`hopeful`), Schmerzen (`pain`), Unsicher/Nervös
+(`nervous`), Überraschung (`surprised`) and Enttäuscht (`disappointed`). The legacy
+`dead` state requires an explicitly established death in the simulation. Changes update the badge, the patient portrait's expression,
 and add a small chat notice. They
 are forwarded as `emotion.updated` events and logged on INFO with session ID,
 decision ID, model and emotion. Repeated identical emotions do not spam the chat
@@ -99,6 +100,14 @@ Stop cancels polling and in-flight decisions immediately. Decision failures show
 an error and retry on a later tick without stopping voice audio. The key continues
 to be used only in direct OpenAI requests. A two-second interval is a polling
 cadence, not a guarantee of two-second latency or perfect emotion classification.
+
+Mia has ten generated expression variants at
+`backend/patient_assets/mia-wagner/appearance/face/{emotion}/face.png`. Each edit
+uses the same original portrait and transparent 1312×1199 framing. The frontend
+keeps original hair/clothing/outline pixels and masks in only the new facial
+expression; it holds the previous expression until its replacement loads.
+The full prompt set is recorded in the face folder README. Reload the page and
+start a new voice connection after updating the supported emotions.
 
 ## Training sessions
 
@@ -144,7 +153,7 @@ difficulty: 3
 Patient body/face portraits live separately from findings:
 `backend/patient_assets/{persona_id}/appearance/body/` for the full body,
 `appearance/face/default/` for the standard close-up, and `appearance/face/{emotion}/`
-for `sad`, `angry`, `happy`, `dead`. Put one transparent PNG/WebP in each desired
+for the supported emotion IDs above. Put one transparent PNG/WebP in each desired
 folder. A missing emotion image falls back to the standard face; if no image is
 available, the SVG drawing remains visible. See the
 [patient image guide](backend/patient_assets/README.md) for sizing and placement.

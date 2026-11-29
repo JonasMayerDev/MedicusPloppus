@@ -10,7 +10,7 @@ import { formatDuration } from "../format";
 import { navigate, paths } from "../router";
 import { VoiceClient } from "../voice/client";
 import { readApiKey } from "../voice/key-cookie";
-import { EMOTION_ICONS } from "../voice/emotion";
+import { EMOTION_ICONS, EMOTION_LABELS } from "../voice/emotion";
 import type { Emotion, VoiceStatus } from "../voice/protocol";
 
 const TARGET_SECONDS = 30 * 60;
@@ -168,10 +168,10 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
     }
   }
 
-  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} />
-    : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving} appearance={consultation.appearance} />;
-  const mini = view === "face" ? <BodyFigure appearance={consultation.appearance} />
-    : <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} />;
+  const main = view === "face" ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
+    : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving} appearance={consultation.appearance} personaId={consultation.persona_id} />;
+  const mini = view === "face" ? <BodyFigure appearance={consultation.appearance} personaId={consultation.persona_id} />
+    : <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />;
 
   return (
     <div className="consult">
@@ -195,7 +195,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         <div className={`stage-main stage-${view}`}>{main}</div>
         <div className="stage-status">
           <div className={`emotion-badge emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
-            {emotion ? <><span aria-hidden="true">{EMOTION_ICONS[emotion]}</span> {emotion}</> : "Assessing emotion …"}
+            {emotion ? <><span aria-hidden="true">{EMOTION_ICONS[emotion]}</span> {EMOTION_LABELS[emotion]}</> : "Assessing emotion …"}
           </div>
           <span className={`live-pill ${connected ? "on" : ""}`}>{connected ? "Live" : "Paused"}</span>
         </div>
@@ -225,7 +225,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
           {entries.map((entry) => "type" in entry && entry.type === "diagnostic" ? (
             <DiagnosticCard key={entry.key} event={entry} onOpen={setFinding} />
           ) : "emotion" in entry ? (
-            <p key={entry.key} className="emotion-notice">Emotion updated: {entry.emotion}</p>
+            <p key={entry.key} className="emotion-notice">Emotion aktualisiert: {EMOTION_LABELS[entry.emotion]}</p>
           ) : (
             <article key={entry.key} className={`bubble ${entry.role === "user" ? "doctor" : "patient"}`}>
               <span className="bubble-who">{entry.role === "user" ? "You" : firstName}</span>
