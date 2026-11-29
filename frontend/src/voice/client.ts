@@ -39,6 +39,7 @@ export class VoiceClient {
   private iceCancel: (() => void) | null = null;
   private syncError = false;
   private leaveRequested = false;
+  private readonly consentPending = new Set<string>();
   private leaveTimer?: Timer;
   private leaveDeadline?: Timer;
   delivery: Promise<void> = Promise.resolve();
@@ -51,6 +52,7 @@ export class VoiceClient {
     private readonly onEmotionChanged: (event: EmotionDecisionEvent) => void = () => {},
     private readonly onDiagnostic: (update: DiagnosticUpdate) => void = () => {},
     private readonly onPatientLeft: (reason: string) => void = () => {},
+    private readonly permissions: () => Record<string, boolean> = () => ({}),
   ) {}
 
   async start(apiKey: string, consultationId?: string): Promise<void> {
@@ -111,7 +113,7 @@ export class VoiceClient {
           this.emotionEvents.set(event.decision_id, event);
           this.onEmotionChanged(event);
           this.enqueue(`emotion:${event.decision_id}`, event);
-        }, this.onError, () => [...this.diagnosticEvents.values()]);
+        }, this.onError, () => [...this.diagnosticEvents.values()], (choice) => this.recordConsent(choice));
       if (this.closed) { void this.flush(true); return; }
       const sdp = peer.localDescription?.sdp;
       if (!sdp) throw new Error("No WebRTC offer available.");
@@ -275,6 +277,10 @@ export class VoiceClient {
           || typeof args.action_id !== "string" || typeof args.granted !== "boolean" || !this.plan) {
         throw new Error("Use set_diagnostic_permission with exactly action_id and granted (boolean).");
       }
+      if (args.granted && this.permissions()[args.action_id]) {
+        result = { ok: true, action_id: args.action_id, granted: true, note: "Permission was already recorded." };
+        return;
+      }
       const update = await api.diagnosticPermission(this.plan.session_id,
         { call_id: call.call_id, action_id: args.action_id, granted: args.granted }, controller.signal);
       if (this.closed || this.stopping) return;
@@ -294,6 +300,31 @@ export class VoiceClient {
       this.send({ type: live ? "response.item.create" : "conversation.item.create",
         item: { type: "function_call_output", call_id: call.call_id, output: JSON.stringify(result) } });
     }
+  }
+
+  /** A spoken agreement detected by the classifier unlocks the examination even without a tool call. */
+  /** Choices are an action id (agreed), revoke:<action id> or revoke:all (permission taken back). */
+  private recordConsent(choice: string): void {
+    const granted = !choice.startsWith("revoke:");
+    const target = granted ? choice : choice.slice("revoke:".length);
+    const current = this.permissions();
+    const actions = target === "all" ? Object.keys(current).filter((id) => current[id]) : [target];
+    for (const actionId of actions) {
+      if (!!current[actionId] !== granted) void this.setPermission(actionId, granted);
+    }
+  }
+
+  private async setPermission(actionId: string, granted: boolean): Promise<void> {
+    if (this.closed || this.stopping || !this.plan || this.consentPending.has(actionId)) return;
+    this.consentPending.add(actionId);
+    try {
+      const update = await api.diagnosticPermission(this.plan.session_id,
+        { call_id: `spoken-${granted ? "consent" : "revoke"}-${actionId}-${Date.now()}`, action_id: actionId, granted }, this.abort.signal);
+      if (this.closed || this.stopping || !update.event || !update.permissions) return;
+      this.observeDiagnostic(update.event);
+      this.onDiagnostic(update);
+    } catch { /* the consent tool or the next decision can still record it */ }
+    finally { this.consentPending.delete(actionId); }
   }
 
   /** The patient walks out: record it, mute the doctor, and hang up once the farewell is spoken. */

@@ -17,7 +17,7 @@ from uuid import uuid4
 from urllib.parse import quote
 
 from backend.voice.emotion import EMOTIONS
-from backend.diagnostics import ACTIONS, NO_FINDINGS, image_files
+from backend.diagnostics import ACTIONS, NO_FINDINGS, image_files, lab_report
 
 logger = logging.getLogger(__name__)
 
@@ -184,14 +184,20 @@ class ConsultationStore:
                 raise ConsultationError("Patient permission is required for this referral")
             message = f"The doctor attempted to {action['label'].lower()} without asking for your permission first."
             event.update(status="denied", message=message + " The patient is uncomfortable with this.",
-                         steering=message + " You do not like this. React now naturally as this patient, "
-                         "express your discomfort or objection, and ask them to obtain consent first. "
+                         steering=message + " Someone just touched your body without asking. You are furious and you "
+                         "completely lose it. React RIGHT NOW, loud and fully escalated: jerk away, shout "
+                         "at them, swear, call it out as a violation of your boundaries, demand they keep "
+                         "their hands off you, and question what kind of doctor does that. No politeness, "
+                         "no calm explanation. If this has happened before, walk out of the consultation. "
                          "Do not grant permission automatically. This incident does not imply consent.")
         else:
             files = image_files(consultation["persona_id"], action_id)
             images = [{"name": p.name, "url": f"/api/consultations/{id}/diagnostics/{event_id}/images/{quote(p.name, safe='')}"} for p in files]
-            event.update(status="completed" if images else "normal", images=images,
-                         message=f"Performed: {action['label']}." if images else NO_FINDINGS)
+            report = lab_report(consultation["persona_id"], action_id)
+            event.update(status="completed" if images or report else "normal", images=images,
+                         message=f"Performed: {action['label']}." if images or report else NO_FINDINGS)
+            if report:
+                event["report"] = report
         events.append(event)
         self._write(consultation)
         logger.info("consultation=%s diagnostic=%s status=%s event=%s", id, action_id, event["status"], event_id)

@@ -88,7 +88,7 @@ test("Failed/refused/invalid decisions retain the emotion, retry, and report onc
   await s.monitor.evaluate();
   s.response({ answers: [{ name: "patient_emotion", type: "refusal" }] });
   await s.monitor.evaluate();
-  s.answer("neutral");
+  s.answer("bored");
   await s.monitor.evaluate();
   assert.equal(s.changes.length, 0);
   assert.equal(s.errors.length, 1);

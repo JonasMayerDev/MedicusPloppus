@@ -1,0 +1,69 @@
+{
+  "title": "Full blood count with differential",
+  "lab": "Rheinland Medical Laboratory, Cologne",
+  "patient": "Wagner, Mia · born 14 Mar 1999 · female",
+  "collected": "30 Nov 2026, 09:05",
+  "reported": "30 Nov 2026, 11:40",
+  "requested_by": "Family practice, Cologne Ehrenfeld",
+  "sections": [
+    {
+      "name": "Blood count",
+      "rows": [
+        { "test": "Leukocytes", "value": "10.9", "unit": "/nl", "range": "3.9 – 10.2", "flag": "H" },
+        { "test": "Erythrocytes", "value": "4.52", "unit": "/pl", "range": "4.00 – 5.20" },
+        { "test": "Haemoglobin", "value": "13.4", "unit": "g/dl", "range": "12.0 – 16.0" },
+        { "test": "Haematocrit", "value": "40.1", "unit": "%", "range": "36.0 – 46.0" },
+        { "test": "MCV", "value": "88.7", "unit": "fl", "range": "80 – 96" },
+        { "test": "MCH", "value": "29.6", "unit": "pg", "range": "27 – 33" },
+        { "test": "MCHC", "value": "33.4", "unit": "g/dl", "range": "32 – 36" },
+        { "test": "RDW", "value": "12.8", "unit": "%", "range": "11.5 – 14.5" },
+        { "test": "Platelets", "value": "318", "unit": "/nl", "range": "150 – 400" }
+      ]
+    },
+    {
+      "name": "Differential",
+      "rows": [
+        { "test": "Neutrophils", "value": "64.8", "unit": "%", "range": "40 – 75" },
+        { "test": "Lymphocytes", "value": "23.1", "unit": "%", "range": "20 – 45" },
+        { "test": "Monocytes", "value": "10.2", "unit": "%", "range": "2 – 8", "flag": "H" },
+        { "test": "Eosinophils", "value": "1.4", "unit": "%", "range": "1 – 6" },
+        { "test": "Basophils", "value": "0.5", "unit": "%", "range": "0 – 1" },
+        { "test": "Neutrophils, absolute", "value": "7.06", "unit": "/nl", "range": "1.80 – 7.70" },
+        { "test": "Lymphocytes, absolute", "value": "2.52", "unit": "/nl", "range": "1.00 – 4.80" },
+        { "test": "Monocytes, absolute", "value": "1.11", "unit": "/nl", "range": "0.10 – 0.80", "flag": "H" }
+      ]
+    },
+    {
+      "name": "Inflammation",
+      "rows": [
+        { "test": "C-reactive protein (CRP)", "value": "18.4", "unit": "mg/l", "range": "< 5.0", "flag": "H" },
+        { "test": "Erythrocyte sedimentation rate, 1 h", "value": "31", "unit": "mm", "range": "< 20", "flag": "H" }
+      ]
+    },
+    {
+      "name": "Clinical chemistry",
+      "rows": [
+        { "test": "ALT (GPT)", "value": "54", "unit": "U/l", "range": "< 35", "flag": "H" },
+        { "test": "AST (GOT)", "value": "43", "unit": "U/l", "range": "< 35", "flag": "H" },
+        { "test": "Gamma-GT", "value": "47", "unit": "U/l", "range": "< 40", "flag": "H" },
+        { "test": "LDH", "value": "268", "unit": "U/l", "range": "< 247", "flag": "H" },
+        { "test": "Creatine kinase (CK)", "value": "196", "unit": "U/l", "range": "< 170", "flag": "H" },
+        { "test": "Creatinine", "value": "0.78", "unit": "mg/dl", "range": "0.50 – 0.90" },
+        { "test": "Potassium", "value": "4.1", "unit": "mmol/l", "range": "3.5 – 5.1" },
+        { "test": "Sodium", "value": "139", "unit": "mmol/l", "range": "136 – 145" }
+      ]
+    },
+    {
+      "name": "Infection serology (additionally requested)",
+      "rows": [
+        { "test": "Borrelia burgdorferi IgM (ELISA)", "value": "31.6", "unit": "U/ml", "range": "< 18 negative, > 22 positive", "flag": "H" },
+        { "test": "Borrelia burgdorferi IgG (ELISA)", "value": "6.2", "unit": "U/ml", "range": "< 10 negative" },
+        { "test": "Borrelia IgM immunoblot", "value": "reactive", "unit": "", "range": "non-reactive", "flag": "H" },
+        { "test": "Reactive IgM bands", "value": "OspC, p41 (flagellin)", "unit": "", "range": "" },
+        { "test": "Influenza A/B antigen", "value": "negative", "unit": "", "range": "negative" },
+        { "test": "SARS-CoV-2 antigen", "value": "negative", "unit": "", "range": "negative" }
+      ]
+    }
+  ],
+  "comment": "Mild leukocytosis with relative and absolute monocytosis, raised inflammatory markers, mildly raised liver enzymes and CK. Borrelia IgM positive and confirmed by immunoblot, IgG still negative. Please interpret in the clinical context."
+}

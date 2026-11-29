@@ -2,11 +2,11 @@ import { EMOTIONS, isRecord } from "./protocol";
 import type { Emotion, EmotionDecisionConfig, EmotionDecisionEvent, Timer, Transcript } from "./protocol";
 
 export const EMOTION_ICONS: Record<Emotion, string> = {
-  happy: "🙂", sad: "😢", angry: "😠", fearful: "😨", skeptical: "🤨", hopeful: "🌤️",
+  neutral: "😐", happy: "🙂", sad: "😢", angry: "😠", fearful: "😨", skeptical: "🤨", hopeful: "🌤️",
   pain: "😣", nervous: "😟", surprised: "😮", disappointed: "😞", dead: "💀",
 };
 export const EMOTION_LABELS: Record<Emotion, string> = {
-  happy: "Content", sad: "Sad", angry: "Angry", fearful: "Afraid", skeptical: "Skeptical",
+  neutral: "Neutral", happy: "Content", sad: "Sad", angry: "Angry", fearful: "Afraid", skeptical: "Skeptical",
   hopeful: "Hopeful", pain: "In pain", nervous: "Nervous", surprised: "Surprised",
   disappointed: "Disappointed", dead: "Deceased",
 };
@@ -19,6 +19,7 @@ export class EmotionMonitor {
   private emotion: Emotion | null = null;
   private sequence = 0;
   private failed = false;
+  private changedAt = 0;
 
   constructor(
     private apiKey: string,
@@ -27,6 +28,7 @@ export class EmotionMonitor {
     private readonly onChange: (event: EmotionDecisionEvent) => void,
     private readonly onError: (message: string) => void,
     private readonly simulationEvents: () => string[] = () => [],
+    private readonly onConsent: (actionId: string) => void = () => {},
   ) { this.emotion = config.initial_emotion; }
 
   start(): void {
@@ -67,7 +69,7 @@ export class EmotionMonitor {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify({ model: this.config.model,
           input: JSON.stringify({ patient: this.config.patient_text, previous_emotion: this.emotion, conversation, simulation_events }),
-          questions: [this.config.question] }),
+          questions: this.config.consent_question ? [this.config.question, this.config.consent_question] : [this.config.question] }),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const value: unknown = await response.json();
@@ -78,8 +80,21 @@ export class EmotionMonitor {
       if (!this.active || controller.signal.aborted) return;
       this.lastInput = snapshot;
       this.failed = false;
+      const consent: unknown = isRecord(value) && Array.isArray(value.answers)
+        ? value.answers.find((item: unknown) => isRecord(item) && item.name === "patient_consent") : undefined;
+      if (isRecord(consent) && consent.type === "choice" && typeof consent.choice === "string" && consent.choice !== "none"
+          && this.config.consent_question?.choices.some((choice) => choice.value === consent.choice)) {
+        this.onConsent(consent.choice);
+      }
       const emotion = answer.choice as Emotion;
       if (emotion === this.emotion) return;
+      // Hold a mood for a moment so the display does not flicker; anger and pain may always break through.
+      const dwell = this.config.min_dwell_ms ?? 0;
+      if (emotion !== "angry" && emotion !== "pain" && Date.now() - this.changedAt < dwell) {
+        this.lastInput = "";
+        return;
+      }
+      this.changedAt = Date.now();
       this.emotion = emotion;
       this.onChange({ type: "emotion.updated", decision_id: `emotion-${++this.sequence}`,
         emotion, model: this.config.model, sequence: this.sequence });

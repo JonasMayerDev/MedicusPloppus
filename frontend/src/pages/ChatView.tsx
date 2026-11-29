@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { Consultation, TranscriptEntry } from "../api";
 import { BodyFigure, FaceFigure } from "../components/PatientFigure";
 import StatusBadge from "../components/StatusBadge";
+import MoodBadge from "../components/MoodBadge";
 import DiagnosticCard from "../components/DiagnosticCard";
 import DiagnosticGallery from "../components/DiagnosticGallery";
 import type { DiagnosticAction, DiagnosticEvent, DiagnosticUpdate } from "../diagnostics";
@@ -29,7 +30,7 @@ const isDiagnostic = (entry: ChatEntry): entry is DiagnosticEvent => "type" in e
 export default function ChatView({ consultation, onChanged, onOpenSettings }: Props) {
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [live, setLive] = useState<ChatEntry[]>([]);
-  const [emotion, setEmotion] = useState<Emotion | null>(consultation.emotion ?? null);
+  const [emotion, setEmotion] = useState<Emotion | null>(consultation.emotion ?? "neutral");
   const [permissions, setPermissions] = useState(consultation.diagnostic_permissions ?? {});
   const [diagnosticEvents, setDiagnosticEvents] = useState(consultation.diagnostic_events ?? []);
   const [diagnosticActions, setDiagnosticActions] = useState<DiagnosticAction[]>([]);
@@ -47,6 +48,8 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
   const connection = useRef(0);
   const idleWaiters = useRef<(() => void)[]>([]);
   const elapsedRef = useRef(elapsed);
+  const permissionsRef = useRef(permissions);
+  permissionsRef.current = permissions;
   const audio = useRef<HTMLAudioElement | null>(null);
   const end = useRef<HTMLDivElement | null>(null);
 
@@ -140,7 +143,7 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
       setEmotion(event.emotion);
       setLive((previous) => [...previous, { key: `${index}:emotion:${event.decision_id}`, emotion: event.emotion, created_at: Date.now() / 1000 }]);
     }, (update) => { if (client.current === voice) recordDiagnostic(update); },
-    (reason) => { if (client.current === voice) setPatientLeft(reason); });
+    (reason) => { if (client.current === voice) setPatientLeft(reason); }, () => permissionsRef.current);
     client.current = voice;
     void voice.start(key, consultation.id);
   }
@@ -179,11 +182,10 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
 
   const figure = view === "face"
     ? <FaceFigure talking={patientTalking} emotion={emotion} appearance={consultation.appearance} personaId={consultation.persona_id} />
-    : <BodyFigure onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving}
+    : <BodyFigure emotion={emotion} onExamine={(id) => void examine(id)} permissions={permissions} disabled={!connected || performing || leaving}
       appearance={consultation.appearance} personaId={consultation.persona_id} />;
   const persona = consultation.persona;
   const referrals = diagnosticActions.filter((action) => action.kind === "referral");
-  const progress = Math.min(1, elapsed / TARGET_SECONDS);
   const ended = patientLeft !== null;
 
   return (
@@ -195,7 +197,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
             <h1 className="stage-name">{consultation.persona_name}</h1>
             {persona && <p className="patient-meta">
               <span className="mono">{persona.age} years{persona.gender ? `, ${persona.gender}` : ""}</span>
-              {persona.summary && <span className="patient-complaint">{persona.summary}</span>}
             </p>}
           </div>
           <div className="stage-tools">
@@ -232,25 +233,6 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
         <span className="frame-corners" aria-hidden="true"><i /><i /><i /><i /></span>
         {view === "body" && <p className="body-hint">Select a body area to examine. Ask for consent first.</p>}
 
-        <footer className="monitor">
-          <div className={`monitor-live ${connected ? "on" : ""}`}>
-            <svg className="ecg" viewBox="0 0 120 24" aria-hidden="true">
-              {connected ? <path d="M0 13H40L44 13L47 6L51 19L55 2L59 22L62 13H120" /> : <path d="M0 13H120" />}
-            </svg>
-            <span className="mono">{connected ? "Live" : ended ? "Ended" : "Paused"}</span>
-          </div>
-          <div className={`monitor-cell emotion-${emotion ?? "unset"}`} role="status" aria-live="polite">
-            <span className="monitor-label mono">Mood</span>
-            <strong><span className="emotion-dot" aria-hidden="true" />{emotion ? EMOTION_LABELS[emotion] : "Assessing"}</strong>
-          </div>
-          <div className="monitor-cell monitor-time">
-            <span className="monitor-label mono">Time</span>
-            <strong className={`mono ${elapsed > TARGET_SECONDS ? "over" : ""}`}>
-              {formatDuration(elapsed)}<span className="muted"> / {formatDuration(TARGET_SECONDS)}</span>
-            </strong>
-            <span className="meter" aria-hidden="true"><i style={{ width: `${progress * 100}%` }} /></span>
-          </div>
-        </footer>
         {finding && <DiagnosticGallery key={finding.id} event={finding} onClose={() => setFinding(null)} />}
       </section>
 
@@ -314,21 +296,30 @@ export default function ChatView({ consultation, onChanged, onOpenSettings }: Pr
               <strong>{ended ? "Conversation ended" : status === "idle" ? (entries.length ? "Resume conversation" : "Start conversation") : voiceLabel[status]}</strong>
               <span className="muted">{connected ? "Speak naturally, the patient is listening" : "Microphone is off"}</span>
             </div>
+            <div className="session-clock">
+              <span className={`live-state ${connected ? "on" : ""}`}><i aria-hidden="true" />{connected ? "Live" : ended ? "Ended" : "Paused"}</span>
+              <span className={`mono clock ${elapsed > TARGET_SECONDS ? "over" : ""}`}>
+                {formatDuration(elapsed)}<span className="muted"> / {formatDuration(TARGET_SECONDS)}</span>
+              </span>
+            </div>
           </div>
-          {confirmFinish ? (
-            <div className="actions confirm">
-              <span>End the conversation and write your diagnosis?</span>
-              <button type="button" className="button ghost" disabled={leaving} onClick={() => setConfirmFinish(false)}>Cancel</button>
-              <button type="button" className="button primary" disabled={leaving} onClick={() => void finish()}>
-                {leaving ? "Finishing" : "Finish session"}
-              </button>
-            </div>
-          ) : (
-            <div className="actions">
-              <button type="button" className="button ghost" disabled={leaving || performing || ended} onClick={() => void continueLater()}>Continue later</button>
-              <button type="button" className="button primary" disabled={leaving || performing} onClick={() => setConfirmFinish(true)}>Finish session</button>
-            </div>
-          )}
+          <div className="foot-row">
+            <MoodBadge emotion={emotion} />
+            {confirmFinish ? (
+              <div className="actions confirm">
+                <span>End the conversation and write your diagnosis?</span>
+                <button type="button" className="button ghost" disabled={leaving} onClick={() => setConfirmFinish(false)}>Cancel</button>
+                <button type="button" className="button primary" disabled={leaving} onClick={() => void finish()}>
+                  {leaving ? "Finishing" : "Finish session"}
+                </button>
+              </div>
+            ) : (
+              <div className="actions">
+                <button type="button" className="button ghost" disabled={leaving || performing || ended} onClick={() => void continueLater()}>Continue later</button>
+                <button type="button" className="button primary" disabled={leaving || performing} onClick={() => setConfirmFinish(true)}>Finish session</button>
+              </div>
+            )}
+          </div>
         </footer>
         <audio ref={audio} autoPlay hidden />
       </section>

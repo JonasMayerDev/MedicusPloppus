@@ -207,7 +207,7 @@ async def create_session(body: CreateSession, response: Response):
             instructions = resume_prompt(consultation["persona_id"], consultation["transcript"])
         except KeyError:
             raise HTTPException(409, "The patient prompt for this session no longer exists") from None
-        initial_emotion = consultation.get("emotion")
+        initial_emotion = consultation.get("emotion") or "neutral"
         instructions += diagnostic_context(consultation)
         simulation_context = [e["message"] for e in consultation.get("diagnostic_events", [])[-20:]]
     provider = create_provider()

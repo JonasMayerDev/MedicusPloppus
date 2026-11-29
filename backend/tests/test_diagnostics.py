@@ -82,6 +82,19 @@ class DiagnosticTests(DiagnosticFixture, unittest.TestCase):
         self.assertEqual([image["name"] for image in result["event"]["images"]], ["01 front.png", "02 side.jpg"])
         self.assertIn("01%20front.png", result["event"]["images"][0]["url"])
 
+    def test_lab_report_completes_a_blood_count_and_invalid_reports_are_ignored(self):
+        path = self.assets / "mia-wagner" / "diagnostics" / "blood_count_full" / "report.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"title": "FBC", "sections": [{"name": "Blood count", "rows": '
+                        '[{"test": "Leukocytes", "value": "10.9", "flag": "H"}]}]}', encoding="utf-8")
+        self.consent("blood_count_full", request="grant-fbc")
+        result = self.perform("blood_count_full", request="perform-fbc")
+        self.assertEqual(result["event"]["status"], "completed")
+        self.assertEqual(result["event"]["report"]["sections"][0]["rows"][0]["value"], "10.9")
+        path.write_text('{"sections": "broken"}', encoding="utf-8")
+        self.consent("blood_count_small", request="grant-sbc")
+        self.assertEqual(self.perform("blood_count_small", request="perform-sbc")["event"]["status"], "normal")
+
     def test_zero_images_returns_normal_findings_for_body_and_referral(self):
         for action in ("left_hand", "ultrasound"):
             self.consent(action, request=f"grant-{action}")

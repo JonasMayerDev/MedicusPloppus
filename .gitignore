@@ -13,3 +13,4 @@ backend/data/
 !/backend/patient_assets/**/
 !/backend/patient_assets/**/.gitkeep
 !/backend/patient_assets/**/README.md
+!/backend/patient_assets/**/report.json

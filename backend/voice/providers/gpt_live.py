@@ -4,6 +4,7 @@ import os
 
 from backend.voice.patient import default_persona, default_prompt
 from backend.voice.leave import LEAVE_INSTRUCTIONS, LIVE_LEAVE_POLICY, LIVE_LEAVE_REASONING, leave_tool
+from backend.voice.realism import PATIENT_REALISM
 from backend.voice.voices import voice_for
 from backend.diagnostics import CONSENT_INSTRUCTIONS, LIVE_CONSENT_POLICY, consent_tool
 
@@ -21,8 +22,8 @@ class GPTLiveProvider:
             # Env overrides only apply to the default patient; a consultation's persona always wins.
             voice = os.getenv("OPENAI_LIVE_INSTRUCTIONS", voice)
             reasoning = os.getenv("OPENAI_LIVE_BACKEND_INSTRUCTIONS", reasoning)
-        voice += "\n" + LIVE_CONSENT_POLICY + LIVE_LEAVE_POLICY
-        reasoning += "\n" + CONSENT_INSTRUCTIONS + "\n" + LEAVE_INSTRUCTIONS + "\n" + LIVE_LEAVE_REASONING
+        voice += "\n\n" + PATIENT_REALISM + "\n" + LIVE_CONSENT_POLICY + LIVE_LEAVE_POLICY
+        reasoning += "\n\n" + PATIENT_REALISM + "\n\n" + CONSENT_INSTRUCTIONS + "\n" + LEAVE_INSTRUCTIONS + "\n" + LIVE_LEAVE_REASONING
         return {
             "store": False,
             "model": os.getenv("OPENAI_LIVE_MODEL", "gpt-live-1.1"),

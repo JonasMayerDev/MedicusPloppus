@@ -8,6 +8,7 @@ All images remain ignored by Git. `dead` is retained as a legacy supported state
 
 | Display label | Saved image |
 | --- | --- |
+| Neutral (Grundzustand) | `neutral/face.png` (vorläufig eine Kopie von `hopeful`, bitte durch ein echtes neutrales Bild ersetzen) |
 | Freude | `happy/face.png` |
 | Trauer | `sad/face.png` |
 | Wut | `angry/face.png` |

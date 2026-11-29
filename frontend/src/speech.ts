@@ -4,6 +4,8 @@ const APOSTROPHE = "";
 
 export function cleanSpeech(text: string): string {
   return text
+    // Stage directions and sound effects are never spoken: *sighs*, [lip smack]
+    .replace(/\*[^*]*\*|\[[^\]]*\]/g, " ")
     .replace(/[‘’ʼ`´]/g, "'")
     .replace(/(\p{L})'(?=\p{L})/gu, `$1${APOSTROPHE}`)
     .replace(/\.{2,}|…/g, ",")

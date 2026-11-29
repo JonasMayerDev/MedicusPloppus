@@ -122,7 +122,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(len(self.session.emotion_events), 2)
 
     def test_invalid_emotion_events_reject_entire_batch(self):
-        for invalid in [emotion_event("neutral"), {**emotion_event(), "model": ""},
+        for invalid in [emotion_event("bored"), {**emotion_event(), "model": ""},
                         {**emotion_event(), "extra": "unexpected"}, emotion_event(decision_id="")]:
             with self.assertRaises(ValueError):
                 self.session.record([transcript(), invalid])

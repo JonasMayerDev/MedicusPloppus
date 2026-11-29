@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { cleanSpeech } from "../src/speech";
 
 test("special characters are removed from spoken text", () => {
-  assert.equal(cleanSpeech("*sighs* \"Well\" (honestly) it's #bad!"), "sighs Well honestly it's bad!");
+  assert.equal(cleanSpeech("*sighs* \"Well\" (honestly) it's #bad!"), "Well honestly it's bad!");
   assert.equal(cleanSpeech("„Hallo“, sagt sie – ganz ruhig…"), "Hallo, sagt sie, ganz ruhig,");
   assert.equal(cleanSpeech("Is it bad? I don’t know: maybe; maybe not."), "Is it bad? I don't know, maybe, maybe not.");
 });

@@ -13,6 +13,9 @@ export default function DiagnosticCard({ event, onOpen }: { event: DiagnosticEve
       <span className="dx-status">{STATUS_TEXT[event.status] ?? event.status}</span>
     </header>
     {event.status === "denied" && <p>{event.message}</p>}
+    {event.report && <button type="button" className="finding-preview" onClick={() => onOpen(event)}>
+      <span>Open lab report</span>
+    </button>}
     {event.images.length > 0 && <button type="button" className="finding-preview" onClick={() => onOpen(event)}>
       <img src={event.images[0].url} alt={`${event.label}, first view`} loading="lazy" />
       <span>Open findings, {event.images.length} {event.images.length === 1 ? "image" : "images"}</span>

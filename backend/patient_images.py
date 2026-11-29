@@ -13,18 +13,26 @@ APPEARANCE_FOLDERS = {
 }
 
 
-def patient_images(persona_id, *parts):
+def patient_folder(persona_id, *parts):
+    """The patient's asset directory for these parts, or None if it is missing or unsafe."""
     if not persona_id or any(not part or part in (".", "..") or Path(part).name != part
                              for part in (persona_id, *parts)):
-        return []
+        return None
     root = Path(os.getenv("PATIENT_ASSETS_DIR", Path(__file__).with_name("patient_assets"))).resolve()
     folder = root
     for part in (persona_id, *parts):
         folder /= part
         if folder.is_symlink():
-            return []
+            return None
     folder = folder.resolve()
     if not folder.is_relative_to(root) or not folder.is_dir():
+        return None
+    return folder
+
+
+def patient_images(persona_id, *parts):
+    folder = patient_folder(persona_id, *parts)
+    if folder is None:
         return []
     return sorted((p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
                    and p.resolve().is_relative_to(folder)), key=lambda p: p.name.casefold())

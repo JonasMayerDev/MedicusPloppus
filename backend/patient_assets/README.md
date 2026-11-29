@@ -73,7 +73,8 @@ patient_assets/
         ├── xray/
         ├── ultrasound/
         ├── mri/
-        └── blood_test/
+        ├── blood_count_small/   # report.json, a structured lab report
+        └── blood_count_full/    # report.json
 ```
 
 The patient directory uses the persona ID from `backend/voice/patient.py`.

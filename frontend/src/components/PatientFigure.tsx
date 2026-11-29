@@ -84,17 +84,59 @@ const DRAWING_TARGETS = BODY_TARGETS.map((target) => ({ id: target.id,
   path: `M${target.x - target.rx} ${target.y}a${target.rx} ${target.ry} 0 1 0 ${2 * target.rx} 0a${target.rx} ${target.ry} 0 1 0 ${-2 * target.rx} 0`,
 }));
 
-export function BodyFigure({ onExamine, permissions = {}, disabled = false, appearance, personaId }: {
+// Portrait photos are 1312×1199; the SVG uses that frame so the whole portrait always fits.
+const FACE_W = 1312;
+const FACE_H = 1199;
+// Inner-face region of the portrait (in portrait pixels) that changes between expressions.
+const EXPRESSION_REGION = "M510 210C560 165 780 160 853 215C892 260 912 345 904 430C913 520 875 652 810 704C748 755 617 755 550 700C477 641 447 529 451 440C450 344 470 258 510 210Z";
+// Mia's portrait mapped onto the head of fullbody.png (portrait px -> full-body px), registered
+// from matched facial features (scale 0.2954, 0.57° rotation). Regenerate if either image changes.
+const MIA_PORTRAIT_ON_BODY = "matrix(0.295399 0.0029207 -0.0029207 0.295399 353.449 30.0605)";
+// fullbody.png (1086×1448) as drawn in the 200×450 body frame.
+const MIA_BODY_FRAME = "translate(-75,-8.333333) scale(0.3222836096)";
+
+function ExpressionMask({ id }: { id: string }) {
+  return (
+    <defs>
+      <filter id={`${id}-soft`}><feGaussianBlur stdDeviation="28" /></filter>
+      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width={FACE_W} height={FACE_H}>
+        <path fill="white" filter={`url(#${id}-soft)`} d={EXPRESSION_REGION} />
+      </mask>
+    </defs>
+  );
+}
+
+/** The masked inner face; the previous expression stays visible until the next one has loaded. */
+function ExpressionLayers({ url, maskId, onError }: { url: string; maskId: string; onError: () => void }) {
+  const [shown, setShown] = useState<string>();
+  const photo = { width: FACE_W, height: FACE_H, preserveAspectRatio: "xMidYMax meet", mask: `url(#${maskId})` };
+  return <>
+    {shown && shown !== url && <image href={shown} {...photo} />}
+    <image key={url} href={url} {...photo} opacity={shown === url ? 1 : 0} onLoad={() => setShown(url)} onError={onError} />
+  </>;
+}
+
+export function BodyFigure({ onExamine, permissions = {}, disabled = false, appearance, personaId, emotion = null }: {
   onExamine?: (actionId: string) => void; permissions?: Record<string, boolean>; disabled?: boolean; appearance?: PatientAppearance; personaId?: string;
+  emotion?: Emotion | null;
 }) {
   const image = useAppearanceImage([appearance?.body]);
   const miaImage = !!image.url && personaId === "mia-wagner";
+  // The portrait's face (with the live expression) replaces the static face of the full-body image.
+  const face = useAppearanceImage([emotion ? appearance?.emotions[emotion] : undefined, appearance?.face]);
+  const maskId = `body-expression-${useId().replaceAll(":", "")}`;
   const targets = image.url ? miaImage ? MIA_TARGETS : PHOTO_TARGETS : DRAWING_TARGETS;
   return (
     <svg className="figure body-figure" viewBox="0 0 200 450" preserveAspectRatio="xMidYMax meet" role={onExamine ? "group" : "img"} aria-label="Full-body view of the patient">
       <g transform={image.url ? "translate(0,-8.333333)" : undefined}>
       <g className="patient-art">
-      {image.url ? <image key={image.url} href={image.url} x="-75" y="-8.333333" width="350" height="466.666667" preserveAspectRatio="xMidYMid meet" onError={image.onError} /> : <>
+      {image.url ? <>
+        <image key={image.url} href={image.url} x="-75" y="-8.333333" width="350" height="466.666667" preserveAspectRatio="xMidYMid meet" onError={image.onError} />
+        {miaImage && face.url && <g className="body-face" transform={`${MIA_BODY_FRAME} ${MIA_PORTRAIT_ON_BODY}`}>
+          <ExpressionMask id={maskId} />
+          <ExpressionLayers url={face.url} maskId={maskId} onError={face.onError} />
+        </g>}
+      </> : <>
       <line className="midline" x1="100" y1="8" x2="100" y2="440" />
       <path className="skin" d={OUTLINE} />
       <ellipse className="skin" cx="100" cy="36" rx="20" ry="24" />
@@ -119,9 +161,6 @@ export function BodyFigure({ onExamine, permissions = {}, disabled = false, appe
   );
 }
 
-// Portrait photos are 1312×1199; the SVG uses that frame so the whole portrait always fits.
-const FACE_W = 1312;
-const FACE_H = 1199;
 // The 320×360 drawing, scaled to the portrait frame and centred.
 const DRAWING_SCALE = FACE_H / 360;
 const DRAWING_TRANSFORM = `translate(${((FACE_W - 320 * DRAWING_SCALE) / 2).toFixed(1)},0) scale(${DRAWING_SCALE.toFixed(4)})`;
@@ -132,27 +171,17 @@ export function FaceFigure({ talking = false, emotion = null, appearance, person
   const emotionalImage = emotion ? appearance?.emotions[emotion] : undefined;
   const image = useAppearanceImage([emotionalImage, appearance?.face]);
   const original = useAppearanceImage([appearance?.face]);
-  const [shownExpression, setShownExpression] = useState<string>();
   const maskId = `expression-${useId().replaceAll(":", "")}`;
   const blendExpression = personaId === "mia-wagner" && image.url === emotionalImage && !!image.url && !!original.url;
   const description = image.url && image.url === emotionalImage ? `Portrait of the patient: ${emotion}` : "Standard portrait of the patient";
   const photo = { width: FACE_W, height: FACE_H, preserveAspectRatio: "xMidYMax meet" };
   return (
     <svg className="figure face-figure" viewBox={`0 0 ${FACE_W} ${FACE_H}`} preserveAspectRatio="xMidYMax meet" role="img" aria-label={description}>
-      {blendExpression && <defs>
-        <filter id={`${maskId}-soft`}><feGaussianBlur stdDeviation="28" /></filter>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width={FACE_W} height={FACE_H}>
-          <path fill="white" filter={`url(#${maskId}-soft)`}
-            d="M510 210C560 165 780 160 853 215C892 260 912 345 904 430C913 520 875 652 810 704C748 755 617 755 550 700C477 641 447 529 451 440C450 344 470 258 510 210Z" />
-        </mask>
-      </defs>}
+      {blendExpression && <ExpressionMask id={maskId} />}
       <g className="patient-art">
       {blendExpression ? <>
         <image href={original.url} {...photo} onError={original.onError} />
-        {shownExpression && shownExpression !== image.url && <image href={shownExpression} {...photo} mask={`url(#${maskId})`} />}
-        <image key={image.url} href={image.url} {...photo}
-          mask={`url(#${maskId})`} opacity={shownExpression === image.url ? 1 : 0}
-          onLoad={() => setShownExpression(image.url)} onError={image.onError} />
+        <ExpressionLayers url={image.url!} maskId={maskId} onError={image.onError} />
       </> : image.url ? <image key={image.url} href={image.url} {...photo} onError={image.onError} /> : <g transform={DRAWING_TRANSFORM}>
       <path className="skin" d="M36 360 C46 306 96 284 132 276 L188 276 C224 284 274 306 284 360 Z" />
       <path className="skin" d="M134 222 L131 276 C146 292 174 292 189 276 L186 222 Z" />

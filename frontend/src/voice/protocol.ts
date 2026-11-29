@@ -12,7 +12,7 @@ export type VoiceStatus = "idle" | "connecting" | "listening" | "speaking" | "st
 export type Provider = "gpt_live" | "openai_realtime";
 export type Role = Transcript["role"];
 export type Timer = ReturnType<typeof setTimeout>;
-export const EMOTIONS = ["happy", "sad", "angry", "fearful", "skeptical", "hopeful", "pain", "nervous", "surprised", "disappointed", "dead"] as const;
+export const EMOTIONS = ["neutral", "happy", "sad", "angry", "fearful", "skeptical", "hopeful", "pain", "nervous", "surprised", "disappointed", "dead"] as const;
 export type Emotion = typeof EMOTIONS[number];
 export type EmotionDecisionEvent = {
   type: "emotion.updated";
@@ -73,8 +73,12 @@ export type EmotionDecisionConfig = {
   interval_ms: number;
   patient_text: string;
   initial_emotion: Emotion | null;
+  /** Minimum time a mood is shown before it may change again (anger and pain excepted). */
+  min_dwell_ms?: number;
   simulation_context?: string[];
   question: { type: "choice"; name: "patient_emotion"; instructions: string; choices: { value: Emotion; description: string }[] };
+  /** Detects a spoken agreement to an examination, in case the voice model skips the consent tool. */
+  consent_question?: { type: "choice"; name: "patient_consent"; instructions: string; choices: { value: string; description: string }[] };
 };
 
 export type SessionPlan = {
@@ -157,6 +161,13 @@ export function parseSessionPlan(value: unknown): SessionPlan {
   if (!EMOTIONS.every((emotion) => choices.some((choice) =>
     isRecord(choice) && choice.value === emotion && typeof choice.description === "string"))) {
     throw new Error("Invalid backend emotion configuration");
+  }
+  const consent = decision.consent_question;
+  if (consent !== undefined && (!isRecord(consent) || consent.type !== "choice" || consent.name !== "patient_consent"
+      || typeof consent.instructions !== "string" || !Array.isArray(consent.choices)
+      || !consent.choices.every((choice: unknown) => isRecord(choice) && typeof choice.value === "string"
+        && typeof choice.description === "string"))) {
+    throw new Error("Invalid backend consent configuration");
   }
   const emotion_decision = decision as unknown as EmotionDecisionConfig;
   const connection = value.connection;
